@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Menu | Glazed &amp; Confused KC</title>
+<meta name="description" content="The OG, a new flavor every week, and mixed boxes. Small-batch cinnamon rolls from Kansas City.">
+<meta property="og:title" content="Menu | Glazed &amp; Confused KC">
+<meta property="og:description" content="The OG, a new flavor every week, and mixed boxes. Small-batch cinnamon rolls from Kansas City.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://glazedandconfusedkc.com/share.png">
+<link rel="icon" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=DM+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
+<header class="side">
+  <div class="side-top">
+    <a class="brand" href="home.html"><img src="logo.png" alt="Glazed &amp; Confused KC cinnamon rolls" width="170" height="127"><span><b>Glazed &amp; Confused KC</b><small>SMALL-BATCH CINNAMON ROLLS</small></span></a>
+    <div class="top-actions"><a class="top-order" href="order.html">Order</a><button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button></div>
+  </div>
+  <nav class="nav" id="nav" aria-label="Main"><a href="home.html">Home</a><a href="order.html">Order</a><a href="menu.html" aria-current="page">Menu</a><a href="about.html">About Us</a><a href="contact.html">Contact</a><a class="cta" href="order.html">Get Rolling</a></nav>
+  <div class="side-foot"><p>Text <a href="sms:+18163668318">(816) 366-8318</a></p><p><a href="https://www.instagram.com/glazedandconfused.kc/" target="_blank" rel="noopener">Instagram</a> · <a href="https://www.facebook.com/profile.php?id=61595462633655" target="_blank" rel="noopener">Facebook</a></p></div>
+</header>
+<main id="main">
+<div class="wrap">
+
+<header style="display:flex;flex-direction:column;gap:12px">
+  <p class="eyebrow">The menu</p>
+  <h1>Rolls worth talking about.</h1>
+  <p class="lead">One classic that never leaves, and one new flavor every week.</p>
+  <p id="menu-status" class="status closed"></p>
+</header>
+
+<section class="card item" id="menu-og">
+  <div>
+    <p class="eyebrow">Always on the menu</p>
+    <h3>The OG</h3>
+    <p id="menu-og-desc" style="margin:8px 0"></p>
+    <div class="price-list"><div><span>Single</span><span>$5</span></div><div><span>Half dozen</span><span>$25</span></div><div><span>Dozen</span><span>$48</span></div></div>
+  </div>
+</section>
+
+<section id="menu-flavor"></section>
+
+<section class="card">
+  <p class="eyebrow">Can’t choose?</p>
+  <h3>Mixed boxes</h3>
+  <p style="margin:8px 0">An even split of the OG and this week’s flavor.</p>
+  <div class="price-list"><div><span>Half dozen (3 OG + 3 flavor)</span><span>$29</span></div><div><span>Dozen (6 OG + 6 flavor)</span><span>$54</span></div></div>
+</section>
+
+<section class="card" id="menu-po" hidden>
+  <p class="eyebrow">Limited</p>
+  <h3>The Possessed</h3>
+  <p id="menu-po-desc" style="margin:8px 0"></p>
+  <div class="price-list"><div><span>Single</span><span>$8</span></div><div><span>Half dozen</span><span>$42</span></div><div><span>Dozen</span><span>$78</span></div></div>
+</section>
+
+<p class="note">Every roll contains wheat, milk and eggs. Allergy questions? Text (816) 366-8318 before you order.</p>
+<div><a class="btn" href="order.html">Get Rolling</a></div>
+
+</div>
+<footer class="foot">
+  <p id="foot-allergen">Every roll contains wheat, milk and eggs. Full ingredients and allergens are printed on each label.</p>
+  <p>Made in a home kitchen that is not inspected by the Missouri Department of Health and Senior Services. Pickup in Missouri only.</p>
+  <p>&copy; Glazed &amp; Confused KC · Lee’s Summit, MO · Text <a href="sms:+18163668318">(816) 366-8318</a></p>
+</footer>
+</main>
+</div>
+<noscript><p style="max-width:640px;margin:20px auto;padding:0 16px">Some parts of this site need JavaScript. You can always text your order to (816) 366-8318.</p></noscript>
+<script src="config.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>
