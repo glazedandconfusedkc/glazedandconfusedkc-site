@@ -3,9 +3,9 @@
 Run locally on Dec 21, 2026 against the real Worker code (`wrangler dev`, local database).
 Notifications ran in **mock mode**: the exact email and text were built and logged, but **nothing was sent**.
 
-How to rerun: `npm run build && node tests/run.mjs` (server tests) and `npx tsx tests/unit.ts` (time, schedule, pricing).
+How to rerun: `npm run build && npm test`.
 
-## Results: server + API (105/105 passed)
+## Results: server + API (133/133 passed)
 ```
 PASS  Home page loads
 PASS  SEO title + description + share image present
@@ -100,6 +100,28 @@ PASS  8 people order 3 rolls at once with 10 left: only 3 succeed, never oversol
 PASS  Flavor marked sold out: flavor refused, OG still sells
 PASS  Availability shows flavor sold out
 PASS  Flavor-only limit enforced ("Only 2 MilkRun left")
+PASS  OG has its own limit ("Only 3 of The OG left")
+PASS  Page is told how many OG and flavor are left, separately
+PASS  OG sold out by its own limit, flavor still sells
+PASS  6 people order 2 flavor at once with 4 left: only 2 succeed
+PASS  Same order sent 4 times at the same instant (different tabs) is saved once
+PASS  16 of 20 rolls set aside: website shows only 4 left, 3 of them OG
+PASS  Website cannot sell rolls that were set aside
+PASS  Rush against set-aside rolls: only 2 of 5 orders fit, never oversold
+PASS  Day shows sold out while rolls are set aside
+PASS  Admin lists each set-aside group
+PASS  Releasing the walk-up rolls puts 7 back on sale
+PASS  Released rows are kept as history, not deleted
+PASS  Setting aside more than is left warns "over your limit"
+PASS  Setting aside zero rolls does nothing
+PASS  Hand-added order cannot go past the limit either
+PASS  Backup email order is added through the same limits and price
+PASS  Same backup code typed twice is not counted twice
+PASS  Same order typed again without the code is caught too
+PASS  Server saved it but the customer never got the answer: backup code finds the real order
+PASS  Hand-added order is marked and sends no alert
+PASS  Hand-add needs a real phone
+PASS  Set-aside and hand-add need the admin password
 PASS  Closed day refuses orders
 PASS  Past order deadline refuses orders
 PASS  Future deadline still accepts orders
@@ -118,12 +140,18 @@ PASS  Retry timer resends what failed once service is back
 PASS  Retry did not re-send the email that already went out
 PASS  Running the retry again sends nothing new
 PASS  Stops retrying after 4 tries (no endless texts)
+PASS  Resend then leaves exactly one text
+PASS  Pressing Resend again after it went out sends nothing
+PASS  Failed alert from an OLDER week still shows, with the reason and a Resend button
+PASS  Triple-tapping Resend sends one text, not three
+PASS  Fixed alerts leave the list
+PASS  An alert stuck for 10+ minutes shows too
 PASS  Admin "Resend text" button works
 PASS  Admin login locks for 15 min after 5 wrong tries
 PASS  Public JavaScript has no admin password or session secret
 ```
 
-## Results: unit checks (15/15 passed)
+## Results: time, schedule, pricing (15/15 passed)
 ```
 PASS  Dec noon KC = 18:00 UTC (CST)
 PASS  July noon KC = 17:00 UTC (CDT)
@@ -140,6 +168,29 @@ PASS  Cheapest valid price for all 961 combinations (0-30 of each)
 PASS  Mixed box only used with an even split available
 PASS  Phone: accepts (816) 555-0123, 816.555.0123, +18165550123
 PASS  Phone: rejects short, letters, 0/1 area codes
+```
+
+## Results: backup path + texts, all network calls faked (14/14 passed)
+```
+PASS  Sold out is final: no retry, no backup email
+PASS  Lost answer: retry uses the same key and gets the real order number
+PASS  ...and no backup email goes out
+PASS  Server down: 3 tries, then exactly one backup email
+PASS  Backup result has no order number and no price
+PASS  Backup email says not counted, no rolls reserved, and carries the code
+PASS  Server down AND stock never loaded: no backup email, customer is asked to text
+PASS  Server and backup both down: customer is told nothing is reserved
+      typical full = 162 chars, longest full = 214; typical short = 93, longest short = 118
+        G&C #0042 Alex Smith
+        3 MilkRun + 3 OG = $29
+        Sat, Dec 26, Lee's Summit 9:30 a.m.
+        Needs confirm
+PASS  Full text never passes 250 characters
+PASS  Short text always fits one 120-character piece
+PASS  Emoji and curly quotes in a name cannot double the cost
+PASS  Text goes only to Carlos and the credit balance is remembered
+PASS  Text has the order number and name, no customer phone, no web link
+PASS  Out of credits: text marked failed with the reason, email still sent
 ```
 
 ## Browser click-through (Chromium, desktop 1440px + phone 390px): passed
@@ -161,4 +212,5 @@ PASS  Phone: rejects short, letters, 0/1 area codes
 
 ## Not covered on purpose
 - Online card payment (not offered).
-- Walk-up sales count against inventory only if Carlos lowers the limit by hand.
+- Walk-up sales count only when Carlos sets rolls aside in /admin.
+- Exactly-once alerts can't be promised: if Textbelt or Cloudflare sends a message but its reply gets lost, the retry can send it again. Same order number, so it's easy to spot.
