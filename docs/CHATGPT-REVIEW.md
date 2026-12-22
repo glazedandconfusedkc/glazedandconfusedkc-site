@@ -16,4 +16,8 @@ Check:
 5. Reading it on a phone: text size, contrast, tapping, anything cut off or overlapping. Keyboard use and reduced motion.
 6. Wording: anything confusing, misspelled or misleading for a first-time customer.
 
+7. The slogan "Good Things Rise." under the headline: does it sit well on phone and desktop?
+
+Don't ask for the /admin password. Carlos tests that part himself, and can send you screenshots.
+
 For each problem give: what you did, what happened, what you expected, phone or desktop, and Must fix / Should fix / Nice to have.

@@ -8,7 +8,7 @@ Do these in order. Claude can walk you through each one on a call-style chat.
 - All tests pass locally (see TEST-PLAN.md). No real emails or texts were sent.
 
 ## 1. Test database: DONE by Claude (Dec 21, 2026)
-`gc-orders-test` exists on the free plan with all its tables. The real one (`gc-orders`) gets made at launch.
+`gc-orders-test` exists on the free plan with all its tables and a practice week. The real one (`gc-orders`) gets made at launch: all three files in `migrations/`, never `seeds/`. It starts with no drop and ordering OFF.
 
 ## 2. Put up the TEST site (free) - Cloudflare dashboard > Workers & Pages > Create application
 - Choose GitHub, repository `glazedandconfusedkc-site`.
