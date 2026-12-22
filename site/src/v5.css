@@ -294,3 +294,5 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .o-stops label.o-off { cursor: not-allowed; }
 .o-fine { margin: 10px 0 0; font-size: 13px; line-height: 1.4; opacity: .75; }
 .o-send:disabled { opacity: .7; cursor: progress; }
+.o-privacy .nowrap { white-space: nowrap; }
+@media (max-width: 700px) { .o-sent h3 { padding-right: 64px; } }

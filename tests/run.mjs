@@ -51,7 +51,7 @@ async function admin(path, form) {
   return r
 }
 async function setDay(day, patch) {
-  const cur = { open: 'on', limit: '', flavorLimit: '', cutoff: '' }
+  const cur = { open: 'on', limit: '', flavorLimit: '', ogLimit: '', cutoff: '' }
   const f = { day, ...cur, ...patch }
   for (const k of Object.keys(f)) if (f[k] === false) delete f[k]
   return admin('/admin/day', f)
@@ -168,7 +168,7 @@ async function main() {
   check('Forged cookie refused', forged.status === 401)
   const dash = await admin('/admin')
   const dh = await dash.text()
-  check('Dashboard shows orders grouped by day with totals', dash.status === 200 && dh.includes('Jamie Rivera') && dh.includes('rolls requested') && dh.includes(`#${first.orderNo}`))
+  check('Dashboard shows orders grouped by day with totals', dash.status === 200 && dh.includes('Jamie Rivera') && dh.includes('rolls spoken for') && dh.includes(`#${first.orderNo}`))
   const xsrf = await fetch(`${BASE}/admin/ordering`, { method: 'POST', headers: { cookie, origin: 'https://evil.example', 'content-type': 'application/x-www-form-urlencoded' }, body: 'open=0' })
   check('Admin changes from another website are blocked', xsrf.status === 403)
 
@@ -228,6 +228,66 @@ async function main() {
   check('Flavor-only limit enforced ("Only 2 MilkRun left")', !f3.ok && f3.reason === 'flavor_limit' && /Only 2/.test(f3.error), JSON.stringify(f3))
   await setDay('sat', {})
 
+  // ---------- Separate OG limit ----------
+  const sums = (d) => sql(`SELECT COALESCE(SUM(qty_flavor),0) AS f, COALESCE(SUM(qty_og),0) AS o, COALESCE(SUM(rolls),0) AS r FROM orders WHERE bake_day_id='${d}' AND status!='canceled' AND test=0`)[0]
+  const day = async (d) => (await avail()).days.find((x) => x.id === d)
+  let u = sums('sat')
+  await setDay('sat', { ogLimit: String(u.o + 3), flavorLimit: String(u.f + 5) })
+  const o1 = await order({ qtyOg: 4 })
+  check('OG has its own limit ("Only 3 of The OG left")', !o1.ok && o1.reason === 'og_limit' && o1.left === 3, JSON.stringify(o1))
+  check('Page is told how many OG and flavor are left, separately', (await day('sat')).ogLeft === 3 && (await day('sat')).flavorLeft === 5)
+  await order({ qtyOg: 3 })
+  const o2 = await order({ qtyFlavor: 2 })
+  check('OG sold out by its own limit, flavor still sells', (await day('sat')).ogSoldOut && (await day('sat')).available && o2.ok)
+  u = sums('sat')
+  await setDay('sat', { flavorLimit: String(u.f + 4) })
+  const fb = await Promise.all(Array.from({ length: 6 }, () => order({ qtyFlavor: 2 })))
+  check('6 people order 2 flavor at once with 4 left: only 2 succeed', fb.filter((x) => x.ok).length === 2 && sums('sat').f === u.f + 4, JSON.stringify(fb.map((x) => x.ok)))
+  const sameP = await Promise.all(Array.from({ length: 4 }, () => order({ qtyOg: 7, phone: '8165557777' })))
+  check('Same order sent 4 times at the same instant (different tabs) is saved once', new Set(sameP.map((x) => x.orderNo)).size === 1 && sql("SELECT COUNT(*) AS c FROM orders WHERE phone='8165557777'")[0].c === 1, JSON.stringify(sameP))
+  await setDay('sat', {})
+
+  // ---------- Rolls set aside by hand ----------
+  u = sums('sat')
+  await setDay('sat', { limit: String(u.r + 20), ogLimit: String(u.o + 12) })
+  const say = async (path, form) => decodeURIComponent(((await admin(path, form)).headers.get('location') || '').split('flash=')[1] || '')
+  await say('/admin/hold', { day: 'sat', kind: 'coworkers', qtyFlavor: '2', qtyOg: '4', label: 'Friday crew' })
+  await say('/admin/hold', { day: 'sat', kind: 'business', qtyFlavor: '0', qtyOg: '3', label: 'Tire shop' })
+  await say('/admin/hold', { day: 'sat', kind: 'walkup', qtyFlavor: '5', qtyOg: '2' })
+  const h1 = await day('sat')
+  check('16 of 20 rolls set aside: website shows only 4 left, 3 of them OG', h1.left === 4 && h1.ogLeft === 3, JSON.stringify(h1))
+  const h2 = await order({ qtyFlavor: 5 })
+  check('Website cannot sell rolls that were set aside', !h2.ok && h2.left === 4, JSON.stringify(h2))
+  const hr = await Promise.all(Array.from({ length: 5 }, () => order({ qtyFlavor: 2 })))
+  check('Rush against set-aside rolls: only 2 of 5 orders fit, never oversold', hr.filter((x) => x.ok).length === 2 && sums('sat').r === u.r + 4)
+  check('Day shows sold out while rolls are set aside', (await day('sat')).reason === 'sold_out')
+  const hpage = await (await admin('/admin')).text()
+  check('Admin lists each set-aside group', ['Coworkers, Friday crew', 'Business, Tire shop', 'Walk-ups'].every((t) => hpage.includes(t)))
+  const wid = sql("SELECT id FROM holds WHERE kind='walkup'")[0].id
+  await say('/admin/release', { id: wid })
+  check('Releasing the walk-up rolls puts 7 back on sale', (await day('sat')).available && (await order({ qtyFlavor: 7 })).ok && !(await day('sat')).available)
+  check('Released rows are kept as history, not deleted', sql(`SELECT released_at FROM holds WHERE id=${wid}`)[0].released_at > 0)
+  await say('/admin/hold', { day: 'sat', kind: 'other', qtyOg: '6' })
+  check('Setting aside more than is left warns "over your limit"', (await (await admin('/admin')).text()).includes('over your total limit'))
+  check('Setting aside zero rolls does nothing', /Nothing set aside/.test(await say('/admin/hold', { day: 'sat', kind: 'other' })))
+
+  // ---------- Orders added by hand + backup emails ----------
+  const hand = { name: 'Pat Jones', phone: '816 555 3434', qtyFlavor: '0', qtyOg: '6', pickup: 'sat|ls', code: '', note: '' }
+  check('Hand-added order cannot go past the limit either', /NOT saved.*fit/.test(await say('/admin/add', hand)))
+  sql('UPDATE holds SET released_at = 1 WHERE released_at IS NULL'); await setDay('sat', {})
+  const m1 = await say('/admin/add', { ...hand, code: 'ab12cd34' })
+  check('Backup email order is added through the same limits and price', /Saved as #\d{4}: 6 rolls, \$25/.test(m1), m1)
+  check('Same backup code typed twice is not counted twice', /Already saved/.test(await say('/admin/add', { ...hand, qtyOg: '5', code: 'AB12CD34' })))
+  check('Same order typed again without the code is caught too', /Already saved/.test(await say('/admin/add', hand)))
+  const lost = await order({ qtyOg: 8, idemKey: 'deadbeef-1111-2222-3333-444444444444' })
+  check('Server saved it but the customer never got the answer: backup code finds the real order', new RegExp(`Already saved as #${lost.orderNo}`).test(await say('/admin/add', { ...hand, name: 'Lost Reply', phone: '8165553435', qtyOg: '8', code: 'deadbeef' })))
+  const mrow = sql("SELECT source, email_status, sms_status FROM orders WHERE phone='8165553434'")
+  check('Hand-added order is marked and sends no alert', mrow.length === 1 && mrow[0].source === 'backup' && mrow[0].email_status === 'none' && mrow[0].sms_status === 'none', JSON.stringify(mrow))
+  check('Hand-add needs a real phone', /NOT saved/.test(await say('/admin/add', { ...hand, phone: '12' })))
+  const noauth = await fetch(`${BASE}/admin/add`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(hand).toString() })
+  const noauth2 = await fetch(`${BASE}/admin/hold`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'day=sat&kind=other&qtyOg=5' })
+  check('Set-aside and hand-add need the admin password', noauth.status === 401 && noauth2.status === 401)
+
   // ---------- Close a day / deadline / master switch ----------
   await setDay('wed', { open: false })
   const c1 = await order({ qtyOg: 1, dayId: 'wed' })
@@ -277,7 +337,7 @@ async function main() {
   check('Both fail: order still saved for the admin list', fb1.ok && sql(`SELECT COUNT(*) AS c FROM orders WHERE order_no='${fb1.orderNo}'`)[0].c === 1)
   cookie = ''
   await admin('/admin/login', { password: 'local-test-password' }).then((r) => { cookie = (r.headers.get('set-cookie') || '').split(';')[0] })
-  check('Admin shows a warning for failed notifications', (await (await admin('/admin')).text()).includes('Notification problem'))
+  check('Admin shows a warning for failed notifications', (await (await admin('/admin')).text()).includes("Alerts that didn't reach you"))
   // recovery: service back, retry timer runs
   await start('mock')
   sql(`UPDATE orders SET created_at = created_at - 120000 WHERE order_no IN ('${fs1.orderNo}','${fe1.orderNo}','${fb1.orderNo}')`)
@@ -301,6 +361,18 @@ async function main() {
   cookie = ''
   await admin('/admin/login', { password: 'local-test-password' }).then((r) => { cookie = (r.headers.get('set-cookie') || '').split(';')[0] })
   await admin('/admin/resend', { id: gr.id, ch: 'sms' })
+  const smsFor = (no) => sql(`SELECT COUNT(*) AS c FROM events WHERE kind='mock_sms' AND detail LIKE '%"order":"${no}"%'`)[0].c
+  check('Resend then leaves exactly one text', smsFor(g.orderNo) === 1)
+  const again2 = await admin('/admin/resend', { id: gr.id, ch: 'sms' })
+  check('Pressing Resend again after it went out sends nothing', smsFor(g.orderNo) === 1 && /already%20went%20out/.test(again2.headers.get('location')))
+  sql(`UPDATE orders SET sms_status='failed', sms_error='Textbelt: Out of quota', week_key='2026-12-14 12:00' WHERE id=${gr.id}`)
+  const ap = await (await admin('/admin')).text()
+  check('Failed alert from an OLDER week still shows, with the reason and a Resend button', ap.includes(`#${g.orderNo} Give Up`) && ap.includes('Out of quota') && ap.includes('Resend text'))
+  await Promise.all([1, 2, 3].map(() => admin('/admin/resend', { id: gr.id, ch: 'sms' })))
+  check('Triple-tapping Resend sends one text, not three', smsFor(g.orderNo) === 2)
+  check('Fixed alerts leave the list', !(await (await admin('/admin')).text()).includes("Alerts that didn't reach you"))
+  sql(`UPDATE orders SET email_status='pending', created_at = created_at - 700000 WHERE id=${gr.id}`)
+  check('An alert stuck for 10+ minutes shows too', (await (await admin('/admin')).text()).includes('Email stuck'))
   check('Admin "Resend text" button works', sql(`SELECT sms_status FROM orders WHERE id=${gr.id}`)[0].sms_status === 'sent')
 
   // ---------- Admin brute force ----------

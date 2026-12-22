@@ -12,7 +12,18 @@ export type OrderRow = {
 
 const statusLabel = (s: string) => ({ pending: 'Awaiting confirmation', confirmed: 'Confirmed', completed: 'Completed', canceled: 'Canceled' })[s] ?? s
 
-/** SMS text. Plain ASCII on purpose: one fancy character (like an em dash) cuts a text from 160 to 70 characters. */
+/** Never let a text go past this many characters: Textbelt only splits texts up to 256 bytes. */
+export const SMS_MAX = 250
+const ascii = (s: string) => s.replace(/[^\x0A\x20-\x7E]/g, '')
+
+/** One-credit version (about 90 characters): same facts, tighter. Turned on with SMS_STYLE = "short". */
+export function smsShort(o: OrderRow): string {
+  const what = [o.qty_flavor ? `${o.qty_flavor} ${o.flavor_name.slice(0, 16)}` : '', o.qty_og ? `${o.qty_og} OG` : ''].filter(Boolean).join(' + ')
+  const spot = /by text/i.test(o.stop_where) ? 'spot by text' : `${o.stop_where} ${o.stop_when}`
+  return ascii(`${o.test ? 'TEST ' : ''}G&C #${o.order_no} ${ascii(o.name).trim().slice(0, 20)}\n${what} = $${o.total}\n${o.bake_day_label}, ${spot}\nNeeds confirm`).slice(0, 120)
+}
+
+/** Full SMS text (Carlos's format). Plain ASCII on purpose: one fancy character (like an em dash) roughly halves what fits. */
 export function smsText(o: OrderRow): string {
   const lines = [
     `${o.test ? '[TEST] ' : ''}G&C KC NEW ORDER #${o.order_no}`,
@@ -24,7 +35,7 @@ export function smsText(o: OrderRow): string {
     `${o.stop_where} - ${o.stop_when}`,
     `Status: ${statusLabel(o.status)}`,
   ]
-  return lines.join('\n').replace(/[^\x0A\x20-\x7E]/g, '')
+  return ascii(lines.join('\n')).slice(0, SMS_MAX)
 }
 
 export function emailContent(o: OrderRow, env: Env) {
@@ -67,7 +78,7 @@ async function sendEmail(env: Env, o: OrderRow) {
 }
 
 async function sendSms(env: Env, o: OrderRow) {
-  const message = smsText(o)
+  const message = env.SMS_STYLE === 'short' ? smsShort(o) : smsText(o)
   if (env.NOTIFY_MODE !== 'live') {
     if (env.NOTIFY_MODE === 'mock-fail-sms' || env.NOTIFY_MODE === 'mock-fail-both') throw new Error('Simulated SMS failure (test mode)')
     await logEvent(env, 'mock_sms', { order: o.order_no, message, chars: message.length })
@@ -78,10 +89,16 @@ async function sendSms(env: Env, o: OrderRow) {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ phone: env.NOTIFY_SMS_TO, message, key: env.TEXTBELT_KEY }),
+    signal: AbortSignal.timeout(15000),
   })
   const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; quotaRemaining?: number }
   if (!data.success) throw new Error(`Textbelt: ${data.error ?? `HTTP ${res.status}`}`)
-  if (typeof data.quotaRemaining === 'number' && data.quotaRemaining < 15) await logEvent(env, 'sms_low_credit', { quotaRemaining: data.quotaRemaining })
+  // Remember the credit balance Textbelt reports, so /admin can show it. Never let this break a send that worked.
+  if (typeof data.quotaRemaining === 'number') {
+    try {
+      await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('sms_credit', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify({ left: data.quotaRemaining, at: Date.now() })).run()
+    } catch { /* display only */ }
+  }
 }
 
 export const MAX_ATTEMPTS = 4
@@ -130,8 +147,26 @@ export async function retryPending(env: Env) {
   return (rows.results ?? []).length
 }
 
-/** Admin "resend" button: allows one more try even after the limit. */
+/** Alerts that need Carlos: failed, or still not sent 10 minutes after the order. Any week, last 30 days. */
+const STUCK = (ch: string) => `(${ch}_status = 'failed' OR (${ch}_status IN ('pending', 'sending') AND created_at < ?1))`
+export async function needsAttention(env: Env) {
+  const now = Date.now()
+  return (await env.DB.prepare(
+    `SELECT id, order_no, name, phone, bake_day_label, email_status, email_error, email_attempts, sms_status, sms_error, sms_attempts,
+       ${STUCK('email')} AS email_bad, ${STUCK('sms')} AS sms_bad
+     FROM orders WHERE created_at > ?2 AND (${STUCK('email')} OR ${STUCK('sms')}) ORDER BY id DESC LIMIT 50`,
+  ).bind(now - 10 * 60 * 1000, now - 30 * 86400000).all<{
+    id: number; order_no: string; name: string; phone: string; bake_day_label: string; email_bad: number; sms_bad: number
+    email_status: string; email_error: string | null; email_attempts: number; sms_status: string; sms_error: string | null; sms_attempts: number
+  }>()).results ?? []
+}
+
+/**
+ * Admin "resend" button: one more try, even after the 4 automatic ones. Only a FAILED or stuck alert can be
+ * resent. One that already went out, or is going out right now, is left alone, so a double tap sends once.
+ */
 export async function resend(env: Env, id: number, ch: 'email' | 'sms') {
-  await env.DB.prepare(`UPDATE orders SET ${ch}_status = 'failed', ${ch}_attempts = MIN(${ch}_attempts, ?) WHERE id = ? AND ${ch}_status != 'sending'`).bind(MAX_ATTEMPTS - 1, id).run()
+  await env.DB.prepare(`UPDATE orders SET ${ch}_attempts = MIN(${ch}_attempts, ?) WHERE id = ? AND (${ch}_status IN ('failed', 'pending') OR (${ch}_status = 'sending' AND ${ch}_claimed_at < ?))`)
+    .bind(MAX_ATTEMPTS - 1, id, Date.now() - STALE_MS).run()
   return deliver(env, id, ch)
 }

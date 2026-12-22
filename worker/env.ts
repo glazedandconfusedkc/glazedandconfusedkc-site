@@ -7,6 +7,7 @@ export interface Env {
   NOTIFY_EMAIL_TO: string           // business Gmail (verified destination in Cloudflare Email Routing)
   NOTIFY_EMAIL_FROM: string         // e.g. orders@glazedandconfusedkc.com
   SITE_URL: string                  // e.g. https://glazedandconfusedkc.com
+  SMS_STYLE?: 'full' | 'short'      // full = Carlos's 8-line format; short = fits one text credit
   // secrets (set with `wrangler secret put`, never in code)
   TEXTBELT_KEY?: string
   NOTIFY_SMS_TO?: string            // Carlos's phone for order texts

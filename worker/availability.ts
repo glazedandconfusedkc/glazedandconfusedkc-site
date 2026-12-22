@@ -4,7 +4,7 @@ import { kcToUtc } from '../shared/time'
 
 export const weekKey = () => week.announce
 
-export type DaySettings = { open?: boolean; limit?: number | null; flavorLimit?: number | null; flavorSoldOut?: boolean; ogSoldOut?: boolean; cutoff?: string }
+export type DaySettings = { open?: boolean; limit?: number | null; flavorLimit?: number | null; ogLimit?: number | null; flavorSoldOut?: boolean; ogSoldOut?: boolean; cutoff?: string }
 export type Settings = { orderingOpen: boolean; days: Record<string, DaySettings> }
 
 export async function loadSettings(env: Env): Promise<Settings> {
@@ -29,7 +29,13 @@ export async function setOrderingOpen(env: Env, open: boolean) {
   await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind('ordering_open', JSON.stringify(open)).run()
 }
 
-export type Requested = Record<string, { rolls: number; flavor: number; og: number }>
+type Count = { rolls: number; flavor: number; og: number }
+export type Requested = Record<string, Count & { held?: Count }>   // totals INCLUDE held rolls
+
+export type Hold = { id: number; created_at: number; bake_day_id: string; kind: string; label: string | null; qty_flavor: number; qty_og: number }
+export async function activeHolds(env: Env): Promise<Hold[]> {
+  return (await env.DB.prepare('SELECT * FROM holds WHERE week_key = ? AND released_at IS NULL ORDER BY id').bind(weekKey()).all<Hold>()).results ?? []
+}
 
 export async function requestedByDay(env: Env): Promise<Requested> {
   const rows = await env.DB.prepare(
@@ -37,6 +43,11 @@ export async function requestedByDay(env: Env): Promise<Requested> {
   ).bind(weekKey()).all<{ d: string; rolls: number; f: number; o: number }>()
   const out: Requested = {}
   for (const r of rows.results ?? []) out[r.d] = { rolls: r.rolls ?? 0, flavor: r.f ?? 0, og: r.o ?? 0 }
+  for (const h of await activeHolds(env)) {
+    const d = (out[h.bake_day_id] ??= { rolls: 0, flavor: 0, og: 0 })
+    const held = (d.held ??= { rolls: 0, flavor: 0, og: 0 })
+    for (const c of [d, held]) { c.flavor += h.qty_flavor; c.og += h.qty_og; c.rolls += h.qty_flavor + h.qty_og }
+  }
   return out
 }
 
@@ -52,7 +63,12 @@ export type DayState = {
   open: boolean
   limit: number | null
   remaining: number | null        // rolls left under the production limit (null = no limit)
+  flavorLimit: number | null
+  ogLimit: number | null
   flavorRemaining: number | null
+  ogRemaining: number | null
+  used: Count
+  held: Count
   flavorSoldOut: boolean
   ogSoldOut: boolean
   available: boolean
@@ -68,9 +84,12 @@ export function dayStates(now: number, settings: Settings, req: Requested, previ
     const limit = s.limit !== undefined ? s.limit : day.limit
     const used = req[day.id] ?? { rolls: 0, flavor: 0, og: 0 }
     const remaining = limit == null ? null : Math.max(0, limit - used.rolls)
-    const flavorRemaining = s.flavorLimit == null ? null : Math.max(0, s.flavorLimit - used.flavor)
+    const flavorLimit = s.flavorLimit !== undefined ? s.flavorLimit : day.flavorLimit
+    const ogLimit = s.ogLimit !== undefined ? s.ogLimit : day.ogLimit
+    const flavorRemaining = flavorLimit == null ? null : Math.max(0, flavorLimit - used.flavor)
+    const ogRemaining = ogLimit == null ? null : Math.max(0, ogLimit - used.og)
     const flavorSoldOut = !!s.flavorSoldOut || flavorRemaining === 0
-    const ogSoldOut = !!s.ogSoldOut
+    const ogSoldOut = !!s.ogSoldOut || ogRemaining === 0
     const cutoff = s.cutoff !== undefined ? s.cutoff : day.cutoff
     const open = s.open !== false
     let reason: DayState['reason'] = ''
@@ -79,7 +98,7 @@ export function dayStates(now: number, settings: Settings, req: Requested, previ
     else if (cutoff && now > kcToUtc(cutoff)) reason = 'cutoff'
     else if (!open) reason = 'closed'
     else if (remaining === 0 || (flavorSoldOut && ogSoldOut)) reason = 'sold_out'
-    return { day, open, limit, remaining, flavorRemaining, flavorSoldOut, ogSoldOut, available: reason === '', reason, cutoff }
+    return { day, open, limit, remaining, flavorLimit, ogLimit, flavorRemaining, ogRemaining, used, held: used.held ?? { rolls: 0, flavor: 0, og: 0 }, flavorSoldOut, ogSoldOut, available: reason === '', reason, cutoff }
   })
   return { phase, orderingOpen, days }
 }
@@ -97,6 +116,7 @@ export function publicView(st: ReturnType<typeof dayStates>) {
       flavorSoldOut: d.flavorSoldOut,
       flavorLeft: d.available && d.flavorRemaining != null && d.flavorRemaining <= week.lowAt ? d.flavorRemaining : null,
       ogSoldOut: d.ogSoldOut,
+      ogLeft: d.available && d.ogRemaining != null && d.ogRemaining <= week.lowAt ? d.ogRemaining : null,
     })),
   }
 }

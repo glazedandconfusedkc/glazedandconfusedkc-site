@@ -6,7 +6,7 @@
     "build": "npm --prefix site run build",
     "dev": "npm run build && wrangler dev --local",
     "db:local": "wrangler d1 migrations apply gc-orders --local",
-    "test": "node tests/run.mjs",
+    "test": "tsx tests/unit.ts && tsx tests/backup-and-sms.ts && node tests/run.mjs",
     "deploy:test": "npm run build && wrangler deploy --env test"
   },
   "devDependencies": {

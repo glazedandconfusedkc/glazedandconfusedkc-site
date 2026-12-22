@@ -5,7 +5,7 @@ import { photos } from './photos'
 import { drops } from '../../shared/flavors'
 import { bestPrice as sharedBest, normalizePhone } from '../../shared/pricing'
 import { maxPerItem } from '../../shared/week'
-import { week, prices, contact, mixed, founder, isPreview } from './week'
+import { week, prices, contact, mixed, founder, isProdSite } from './week'
 import { useAvailability, sendOrder, sendVote, newKey } from './api'
 
 // ---------------------------------------------------------------------------
@@ -392,7 +392,7 @@ function Order() {
   const [company, setCompany] = useState('')        // hidden spam trap
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [serverErr, setServerErr] = useState<{ msg: string; field?: string } | null>(null)
+  const [serverErr, setServerErr] = useState<{ msg: string; field?: string; text?: string } | null>(null)
   const [done, setDone] = useState<Extract<Awaited<ReturnType<typeof sendOrder>>, { ok: true }> | null>(null)
   const panel = useRef<HTMLDivElement>(null)
   const idem = useRef(newKey())
@@ -430,10 +430,10 @@ function Order() {
     if (!ok || busy || !day || !stop) return
     setBusy(true)
     const summary = [`${flavor ? `${flavor} x ${week.name}` : ''}${flavor && og ? ', ' : ''}${og ? `${og} x The OG` : ''}`, `${count} rolls, $${total}${deal ? ` (${deal})` : ''}`, `Pickup: ${day.label}, ${stop.where} ${stop.when}`].join('\n')
-    const r = await sendOrder({ qtyFlavor: flavor, qtyOg: og, dayId: day.id, stopId: stop.id, name: name.trim(), phone, idemKey: idem.current, startedAt: started.current, company }, summary)
+    const r = await sendOrder({ qtyFlavor: flavor, qtyOg: og, dayId: day.id, stopId: stop.id, name: name.trim(), phone, idemKey: idem.current, startedAt: started.current, company }, summary, !!avail)
     setBusy(false)
     if (r.ok) setDone(r)
-    else setServerErr({ msg: r.error, field: r.field })
+    else setServerErr({ msg: r.error, field: r.field, text: r.reason === 'unreachable' ? summary : undefined })
   }
 
   const Step = ({ label, sub, img, value, set, off, left }: { label: string; sub: string; img: string; value: number; set: (n: number) => void; off: boolean; left: number | null }) => (
@@ -443,7 +443,7 @@ function Order() {
       <div className="o-step">
         <button type="button" aria-label={`One less ${label}`} disabled={value === 0} onClick={() => set(Math.max(0, value - 1))}>−</button>
         <output aria-live="polite">{value}</output>
-        <button type="button" aria-label={`One more ${label}`} disabled={off || value >= maxPerItem} onClick={() => set(Math.min(maxPerItem, value + 1))}>+</button>
+        <button type="button" aria-label={`One more ${label}`} disabled={off || value >= (left ?? maxPerItem)} onClick={() => set(Math.min(maxPerItem, value + 1))}>+</button>
       </div>
     </div>
   )
@@ -480,10 +480,18 @@ function Order() {
         <img src={photos.mascot} alt="" className="order-mascot" />
         {done ? (
           <div className="o-sent" role="status">
-            <h3 tabIndex={-1}>Order request sent{done.orderNo ? `, #${done.orderNo}` : ''}.</h3>
-            <p>{done.rolls} roll{done.rolls === 1 ? '' : 's'}{done.total ? `, $${done.total}` : ''}. This is a request, not a confirmed order yet: Carlos will text you to confirm it.</p>
-            {done.duplicate && <p>We already had this order, so we didn't send it twice.</p>}
-            {done.fallback && <p>Our order system was busy, so this went to Carlos by email instead. If you don't hear back soon, text {contact.phone}.</p>}
+            {done.fallback ? (
+              <>
+                <h3 tabIndex={-1}>Request sent, but nothing is reserved yet.</h3>
+                <p>Our order system isn't answering, so your request for {done.rolls} roll{done.rolls === 1 ? '' : 's'} went to Carlos by email. He'll check what's left and text you. Please don't send it again. In a hurry? Text {contact.phone}.</p>
+              </>
+            ) : (
+              <>
+                <h3 tabIndex={-1}>Order request sent, #{done.orderNo}.</h3>
+                <p>{done.rolls} roll{done.rolls === 1 ? '' : 's'}, ${done.total}. This is a request, not a confirmed order yet: Carlos will text you to confirm it.</p>
+                {done.duplicate && <p>We already had this order, so we didn't send it twice.</p>}
+              </>
+            )}
             {done.test && <p className="o-proto">Test order on the test site. Not a real order.</p>}
             <button type="button" className="btn btn-ink" onClick={reset}>Start a new order</button>
           </div>
@@ -495,9 +503,9 @@ function Order() {
           </div>
         ) : (
           <form noValidate onSubmit={submit}>
-            {isPreview && <p className="o-proto">Preview mode: orders here are marked TEST.</p>}
+            {!isProdSite && <p className="o-proto">Test site: orders here are practice only. Please don't enter a real customer's name or number.</p>}
             <Step label={week.name} sub={`$${prices.flavor.one}, 6 for $${prices.flavor.six}, 12 for $${prices.flavor.twelve}`} img={photos[week.photo + '_fr']} value={flavor} set={setFlavor} off={flavorOff} left={da?.flavorLeft ?? null} />
-            <Step label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={photos.og_fr} value={og} set={setOg} off={ogOff} left={null} />
+            <Step label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={photos.og_fr} value={og} set={setOg} off={ogOff} left={da?.ogLeft ?? null} />
             <fieldset className="o-stops">
               <legend>Which bake day?</legend>
               {week.days.map((d) => {
@@ -544,12 +552,13 @@ function Order() {
             </div>
             {tried && errs.rolls && <p className="o-err">{errs.rolls}</p>}
             {tried && errs.day && <p className="o-err">{errs.day}</p>}
-            {serverErr && <p className="o-err" role="alert">{serverErr.msg}</p>}
-            {failed && !avail && <p className="o-note">Live availability didn't load. You can still send your request.</p>}
+            {serverErr && <p className="o-err" role="alert">{serverErr.msg}{serverErr.text && <> <a href={`sms:${contact.tel}?&body=${encodeURIComponent(`Hi Carlos, order for ${name.trim()}:\n${serverErr.text}`)}`}>Text {contact.phone}</a></>}</p>}
+            {failed && !avail && !serverErr && <p className="o-note">Live availability didn't load. You can try sending, or just text us.</p>}
             <button type="submit" className="btn btn-orange o-send" disabled={busy}>
               {busy ? 'Sending…' : count === 0 ? 'Send order request' : `Send order request, $${total}`}
             </button>
             <p className="o-fine">Sending this is a request. Your order is set once Carlos texts you to confirm. No card payment online.</p>
+            <p className="o-fine o-privacy"><b>Your privacy:</b> we use your name and number only to handle your order. We don't sell them or send marketing texts. Want them removed? Text <span className="nowrap">{contact.phone}</span>.</p>
           </form>
         )}
       </div>

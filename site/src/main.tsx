@@ -14,3 +14,7 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+
+// Test copies of the site stay out of Google. The real domain is unaffected.
+import { isProdSite } from './week'
+if (!isProdSite) document.head.append(Object.assign(document.createElement('meta'), { name: 'robots', content: 'noindex, nofollow' }))

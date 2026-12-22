@@ -21,7 +21,9 @@ export type BakeDay = {
   note: string          // one line under the day
   preorderOnly: boolean
   stops: Stop[]         // pickup choices for this day
-  limit: number | null  // default production limit in rolls (null = no limit)
+  limit: number | null  // default limit for ALL rolls that day (null = no limit)
+  flavorLimit: number | null // default limit for the rotating flavor only (null = none)
+  ogLimit: number | null     // default limit for The OG only (null = none)
   cutoff: string        // optional pre-order deadline 'YYYY-MM-DD HH:MM'; '' = none
 }
 
@@ -44,7 +46,7 @@ export const week = {
       id: 'wed', date: '2026-12-23', label: 'Wed, Dec 23', note: 'Pre-order only. Spot and time by text.',
       preorderOnly: true,
       stops: [{ id: 'text', where: 'Pickup spot by text', when: 'Time set by text' }],
-      limit: 36, cutoff: '',
+      limit: 36, flavorLimit: null, ogLimit: null, cutoff: '',
     },
     {
       id: 'sat', date: '2026-12-26', label: 'Sat, Dec 26', note: "Lee's Summit 9:30 a.m. or Downtown KC after 11 a.m.",
@@ -53,7 +55,7 @@ export const week = {
         { id: 'ls', where: "Lee's Summit", when: '9:30 a.m.' },
         { id: 'dt', where: 'Downtown KC', when: 'after 11 a.m.' },
       ],
-      limit: 60, cutoff: '',
+      limit: 60, flavorLimit: null, ogLimit: null, cutoff: '',
     },
   ] as BakeDay[],
   lowAt: 6,                       // show "Only N left" at this many or fewer

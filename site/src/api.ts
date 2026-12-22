@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { isPreview, web3formsKey } from './week'
+import { isPreview, isProdSite, web3formsKey } from './week'
 
-export type DayAvail = { id: string; available: boolean; reason: string; left: number | null; flavorSoldOut: boolean; flavorLeft: number | null; ogSoldOut: boolean }
+export type DayAvail = { id: string; available: boolean; reason: string; left: number | null; flavorSoldOut: boolean; flavorLeft: number | null; ogSoldOut: boolean; ogLeft: number | null }
 export type Avail = { phase: string; orderingOpen: boolean; days: DayAvail[] }
 
 const headers = (): Record<string, string> => ({ 'content-type': 'application/json', ...(isPreview ? { 'x-gc-preview': '1' } : {}) })
 
 export const newKey = () => {
-  try { return crypto.randomUUID() } catch { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}` }
+  try { return crypto.randomUUID() } catch { return `${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` }
 }
 
 /** Live availability from the order server; refreshes every minute. null = still loading or server unreachable. */
@@ -32,29 +32,46 @@ export type OrderResult =
   | { ok: true; orderNo: string; rolls: number; total: number; duplicate?: boolean; fallback?: boolean; test?: boolean }
   | { ok: false; error: string; field?: string; reason?: string }
 
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
 /**
- * Send to our order server. If the server can't be reached at all (network down, outage), fall back to
- * Web3Forms so the request still reaches Carlos's inbox. A "no" from the server (sold out, bad phone)
- * is shown to the customer and never sent through the fallback.
+ * 1. Send to the order server. If the answer gets lost (bad signal, brief outage), try again up to 2 more times
+ *    with the SAME order key. The server saves each key once, so retrying can never create a second order.
+ * 2. A real "no" from the server (sold out, limit, bad phone) is final. It never goes to the backup.
+ * 3. Only if the server is still unreachable, email Carlos a backup REQUEST. It is not an order: no order number,
+ *    no price promise, no rolls held. Carlos adds it in /admin, which checks the limits and spots repeats by code.
+ *    Without a stock count loaded on this page we can't tell if anything is left, so we ask for a text instead.
  */
-export async function sendOrder(o: OrderInput, summary: string): Promise<OrderResult> {
-  try {
-    const r = await fetch('/api/order', { method: 'POST', headers: headers(), body: JSON.stringify(o) })
-    const data = await r.json().catch(() => null)
-    if (data && typeof data.ok === 'boolean' && r.status < 500) return data as OrderResult
-    throw new Error(`server ${r.status}`)
-  } catch {
-    if (isPreview) return { ok: false, error: 'The order server is not reachable (preview mode, no fallback).' }
+export async function sendOrder(o: OrderInput, summary: string, stockKnown: boolean): Promise<OrderResult> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await wait(attempt * 1500)
     try {
-      const r = await fetch('https://api.web3forms.com/submit', {
-        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ access_key: web3formsKey, subject: `BACKUP order request from ${o.name} (order server was down)`, from_name: 'G&C KC website (backup)', name: o.name, phone: o.phone, message: summary, botcheck: '' }),
-      })
-      const d = await r.json().catch(() => ({}))
-      if (d.success) return { ok: true, orderNo: '', rolls: o.qtyFlavor + o.qtyOg, total: 0, fallback: true }
-    } catch { /* fall through */ }
-    return { ok: false, error: "We couldn't send your order. Please text it to us instead." }
+      const r = await fetch('/api/order', { method: 'POST', headers: headers(), body: JSON.stringify(o), signal: AbortSignal.timeout(10000) })
+      const data = await r.json().catch(() => null)
+      if (data && typeof data.ok === 'boolean' && r.status < 500) {
+        // Our own retry finding the order we just saved isn't a customer repeat, so don't call it one.
+        return (attempt && data.ok ? { ...data, duplicate: false } : data) as OrderResult
+      }
+    } catch { /* no answer: try again */ }
   }
+  const textUs = "We couldn't send your order, so nothing is reserved yet. Please text it to us and Carlos will take care of you."
+  if (!stockKnown) return { ok: false, error: textUs, reason: 'unreachable' }
+  const sent: OrderResult = { ok: true, orderNo: '', rolls: o.qtyFlavor + o.qtyOg, total: 0, fallback: true }
+  if (!isProdSite) return { ...sent, test: true }      // the test site never sends a real backup email
+  const code = o.idemKey.slice(0, 8).toLowerCase()
+  try {
+    const r = await fetch('https://api.web3forms.com/submit', {
+      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        access_key: web3formsKey, from_name: 'G&C KC website (backup)', botcheck: '',
+        subject: `BACKUP request from ${o.name}: NOT counted in inventory yet (code ${code})`,
+        name: o.name, phone: o.phone,
+        message: `${summary}\n\nBackup code: ${code}\nThe order server didn't answer, so NO rolls are reserved.\nBefore you confirm: open /admin, "Add an order by hand", and type this in with the code. It checks what's left and tells you if the order was already saved.`,
+      }),
+    })
+    if ((await r.json().catch(() => ({}))).success) return sent
+  } catch { /* fall through */ }
+  return { ok: false, error: textUs, reason: 'unreachable' }
 }
 
 export function sendVote(voter: string, flavorNo: number, on: boolean) {

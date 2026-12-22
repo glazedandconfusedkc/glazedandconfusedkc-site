@@ -20,6 +20,8 @@ function isLive(): boolean {
 }
 
 export const isPreview = preview()
+/** True only on the real domain. Everywhere else is a test copy: no real backup emails, hidden from Google. */
+export const isProdSite = /(^|\.)glazedandconfusedkc\.com$/.test(location.hostname)
 export const week = {
   ...w.flavor,
   days: w.bakeDays,

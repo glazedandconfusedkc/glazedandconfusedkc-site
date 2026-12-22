@@ -1,8 +1,8 @@
 import type { Env } from './env'
-import { week, maxPerItem } from '../shared/week'
+import { week, maxPerItem, type Stop } from '../shared/week'
 import { bestPrice, mixedNote, normalizePhone } from '../shared/pricing'
 import { json, ipHash, logEvent, isProd, sameOrigin } from './util'
-import { loadSettings, requestedByDay, dayStates, weekKey } from './availability'
+import { loadSettings, requestedByDay, dayStates, weekKey, type DayState } from './availability'
 import { notifyOrder } from './notify'
 
 type Body = {
@@ -12,6 +12,89 @@ type Body = {
 
 const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN)
 const fail = (error: string, status = 400, extra: Record<string, unknown> = {}) => json({ ok: false, error, ...extra }, status)
+
+export type Existing = { orderNo: string; rolls: number; total: number }
+const pad = (id: number) => String(id).padStart(4, '0')
+
+async function findExisting(env: Env, where: string, ...args: unknown[]): Promise<Existing | null> {
+  const r = await env.DB.prepare(`SELECT id, rolls, total FROM orders WHERE ${where} LIMIT 1`).bind(...args).first<{ id: number; rolls: number; total: number }>()
+  return r ? { orderNo: pad(r.id), rolls: r.rolls, total: r.total } : null
+}
+
+const SAME_ORDER = "phone = ? AND week_key = ? AND bake_day_id = ? AND qty_flavor = ? AND qty_og = ? AND status != 'canceled' AND created_at > ?"
+
+type NewOrder = {
+  idemKey: string; qf: number; qo: number; name: string; phone: string; ds: DayState; stop: Stop
+  ip: string | null; test: boolean; source: 'web' | 'manual' | 'backup'; dupWindowMs: number; note?: string
+}
+
+/**
+ * The ONLY way an order gets saved, whether it came from the website, was typed in by Carlos, or came from a
+ * backup email. One database statement checks the day limit, the flavor limit, the OG limit (each counting
+ * rolls set aside by hand) AND that it isn't a repeat, so two orders at the same instant can't oversell.
+ */
+export async function insertOrder(env: Env, o: NewOrder): Promise<{ ok: true; id: number; orderNo: string; price: ReturnType<typeof bestPrice> } | { ok: false; existing: Existing | null }> {
+  const { ds, stop, qf, qo } = o
+  const price = bestPrice(qf, qo), rolls = qf + qo, now = Date.now(), wk = weekKey(), day = ds.day.id, none = 1_000_000
+  const since = now - o.dupWindowMs
+  const taken = (col: string, hold: string) =>
+    `(SELECT COALESCE(SUM(${col}), 0) FROM orders WHERE week_key = ? AND bake_day_id = ? AND status != 'canceled' AND test = 0)
+     + (SELECT COALESCE(SUM(${hold}), 0) FROM holds WHERE week_key = ? AND bake_day_id = ? AND released_at IS NULL)`
+  const notify = o.source === 'web' ? 'pending' : 'none'   // Carlos typed it in himself, so no alert to Carlos
+  const res = await env.DB.batch<{ id: number }>([
+    env.DB.prepare(
+      `INSERT INTO orders (idem_key, created_at, week_key, flavor_no, flavor_name, bake_day_id, bake_day_label, bake_date, stop_id, stop_where, stop_when,
+         name, phone, qty_flavor, qty_og, rolls, total, price_note, ip_hash, test, source, email_status, sms_status, admin_note)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE ${taken('rolls', 'qty_flavor + qty_og')} + ? <= ?
+         AND (? = 0 OR ${taken('qty_flavor', 'qty_flavor')} + ? <= ?)
+         AND (? = 0 OR ${taken('qty_og', 'qty_og')} + ? <= ?)
+         AND NOT EXISTS (SELECT 1 FROM orders WHERE ${SAME_ORDER})
+       ON CONFLICT(idem_key) DO NOTHING
+       RETURNING id`,
+    ).bind(
+      o.idemKey, now, wk, week.flavor.no, week.flavor.name, day, ds.day.label, ds.day.date, stop.id, stop.where, stop.when,
+      o.name, o.phone, qf, qo, rolls, price.total, mixedNote(price), o.ip, o.test ? 1 : 0, o.source, notify, notify, o.note ?? null,
+      wk, day, wk, day, o.test ? 0 : rolls, ds.limit ?? none,
+      qf, wk, day, wk, day, o.test ? 0 : qf, ds.flavorLimit ?? none,
+      qo, wk, day, wk, day, o.test ? 0 : qo, ds.ogLimit ?? none,
+      o.phone, wk, day, qf, qo, since,
+    ),
+    env.DB.prepare("UPDATE orders SET order_no = printf('%04d', id) WHERE idem_key = ? AND order_no IS NULL").bind(o.idemKey),
+  ])
+  const id = res[0].results?.[0]?.id
+  if (id) return { ok: true, id, orderNo: pad(id), price }
+  return {
+    ok: false,
+    existing: (await findExisting(env, 'idem_key = ?', o.idemKey)) ?? (await findExisting(env, SAME_ORDER, o.phone, wk, day, qf, qo, since)),
+  }
+}
+
+/** Carlos types in an order (from a text, or from a backup email). Same limits as the website. */
+export async function addOrderByHand(env: Env, f: FormData): Promise<string> {
+  const qf = int(String(f.get('qtyFlavor') || '0')), qo = int(String(f.get('qtyOg') || '0'))
+  if (!Number.isFinite(qf) || !Number.isFinite(qo) || qf > maxPerItem || qo > maxPerItem || qf + qo === 0) return `NOT saved: enter 1 to ${maxPerItem} rolls.`
+  const name = String(f.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)
+  const phone = normalizePhone(String(f.get('phone') ?? ''))
+  if (name.length < 2 || !phone) return 'NOT saved: a name and a 10-digit phone number are needed. For rolls without a customer, use "Set rolls aside" instead.'
+  const [dayId, stopId] = String(f.get('pickup') ?? '').split('|')
+  const st = dayStates(Date.now(), await loadSettings(env), await requestedByDay(env), true)
+  const ds = st.days.find((d) => d.day.id === dayId), stop = ds?.day.stops.find((s) => s.id === stopId)
+  if (!ds || !stop) return 'NOT saved: pick a bake day and pickup spot.'
+  const code = String(f.get('code') ?? '').trim().toLowerCase()
+  if (code && !/^[a-z0-9]{8}$/.test(code)) return 'NOT saved: the backup code is the 8 letters and numbers in the backup email.'
+  if (code) {
+    const had = await findExisting(env, 'substr(idem_key, 1, 8) = ?', code)
+    if (had) return `Already saved as #${had.orderNo}. Nothing was added, so it isn't counted twice.`
+  }
+  const r = await insertOrder(env, {
+    idemKey: `${code || crypto.randomUUID().slice(0, 8)}-hand-${crypto.randomUUID()}`, qf, qo, name, phone, ds, stop,
+    ip: null, test: false, source: code ? 'backup' : 'manual', dupWindowMs: 14 * 86400000, note: String(f.get('note') ?? '').slice(0, 200),
+  })
+  if (r.ok) return `Saved as #${r.orderNo}: ${qf + qo} rolls, $${r.price.total}. It now counts against ${ds.day.label}.`
+  if (r.existing) return `Already saved as #${r.existing.orderNo} (same phone, day and rolls). Nothing was added.`
+  return `NOT saved: that doesn't fit in what's left for ${ds.day.label}. Raise the limit or release rolls you set aside first.`
+}
 
 /** Preview of a not-yet-live week is allowed only on the test site, and those orders are marked TEST. */
 export function previewAllowed(req: Request, env: Env) {
@@ -32,8 +115,8 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
   if (!idemKey) return fail('Please refresh the page and try again.')
 
   // Same form session sent twice (double tap, bad signal): return the first order, send nothing new.
-  const again = await env.DB.prepare('SELECT order_no, rolls, total FROM orders WHERE idem_key = ?').bind(idemKey).first<{ order_no: string; rolls: number; total: number }>()
-  if (again) return json({ ok: true, duplicate: true, orderNo: again.order_no, rolls: again.rolls, total: again.total })
+  const again = await findExisting(env, 'idem_key = ?', idemKey)
+  if (again) return json({ ok: true, duplicate: true, ...again })
 
   const ip = await ipHash(req, env)
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM orders WHERE ip_hash = ? AND created_at > ?').bind(ip, Date.now() - 10 * 60 * 1000).first<{ n: number }>()
@@ -63,40 +146,22 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
   if (qf > 0 && ds.flavorSoldOut) return fail(`${week.flavor.name} is sold out for ${ds.day.label}.`, 409, { reason: 'flavor_sold_out' })
   if (qo > 0 && ds.ogSoldOut) return fail(`The OG is sold out for ${ds.day.label}.`, 409, { reason: 'og_sold_out' })
   if (ds.flavorRemaining != null && qf > ds.flavorRemaining) return fail(`Only ${ds.flavorRemaining} ${week.flavor.name} left for ${ds.day.label}.`, 409, { reason: 'flavor_limit', left: ds.flavorRemaining })
+  if (ds.ogRemaining != null && qo > ds.ogRemaining) return fail(`Only ${ds.ogRemaining} of The OG left for ${ds.day.label}.`, 409, { reason: 'og_limit', left: ds.ogRemaining })
   if (ds.remaining != null && rolls > ds.remaining) return fail(`Only ${ds.remaining} rolls left for ${ds.day.label}.`, 409, { reason: 'limit', left: ds.remaining })
 
   // Likely accidental repeat: same phone, same day, same rolls in the last 15 minutes.
-  const dup = await env.DB.prepare(
-    "SELECT order_no, rolls, total FROM orders WHERE phone = ? AND week_key = ? AND bake_day_id = ? AND qty_flavor = ? AND qty_og = ? AND status != 'canceled' AND created_at > ? LIMIT 1",
-  ).bind(phone, weekKey(), ds.day.id, qf, qo, Date.now() - 15 * 60 * 1000).first<{ order_no: string; rolls: number; total: number }>()
-  if (dup) return json({ ok: true, duplicate: true, orderNo: dup.order_no, rolls: dup.rolls, total: dup.total })
+  const dup = await findExisting(env, SAME_ORDER, phone, weekKey(), ds.day.id, qf, qo, Date.now() - 15 * 60 * 1000)
+  if (dup) return json({ ok: true, duplicate: true, ...dup })
 
-  const price = bestPrice(qf, qo)
-  const now = Date.now()
-  // Insert only if it still fits under the production limit (checked inside the same statement).
-  const limit = ds.limit ?? 1_000_000
-  const ins = await env.DB.prepare(
-    `INSERT INTO orders (idem_key, created_at, week_key, flavor_no, flavor_name, bake_day_id, bake_day_label, bake_date, stop_id, stop_where, stop_when,
-       name, phone, qty_flavor, qty_og, rolls, total, price_note, ip_hash, test)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-     WHERE (SELECT COALESCE(SUM(rolls), 0) FROM orders WHERE week_key = ? AND bake_day_id = ? AND status != 'canceled' AND test = 0) + ? <= ?
-     ON CONFLICT(idem_key) DO NOTHING
-     RETURNING id`,
-  ).bind(
-    idemKey, now, weekKey(), week.flavor.no, week.flavor.name, ds.day.id, ds.day.label, ds.day.date, stop.id, stop.where, stop.when,
-    name, phone, qf, qo, rolls, price.total, mixedNote(price), ip, preview ? 1 : 0,
-    weekKey(), ds.day.id, preview ? 0 : rolls, limit,
-  ).first<{ id: number }>()
-  if (!ins) {
-    const existing = await env.DB.prepare('SELECT order_no, rolls, total FROM orders WHERE idem_key = ?').bind(idemKey).first<{ order_no: string; rolls: number; total: number }>()
-    if (existing) return json({ ok: true, duplicate: true, orderNo: existing.order_no, rolls: existing.rolls, total: existing.total })
-    return fail(`Sorry, ${ds.day.label} just filled up. Please pick another day or text us.`, 409, { reason: 'limit' })
+  const ins = await insertOrder(env, { idemKey, qf, qo, name, phone, ds, stop, ip, test: preview, source: 'web', dupWindowMs: 15 * 60 * 1000 })
+  if (!ins.ok) {
+    if (ins.existing) return json({ ok: true, duplicate: true, ...ins.existing })
+    return fail(`Sorry, those rolls for ${ds.day.label} just got taken. Please lower the number, pick another day or text us.`, 409, { reason: 'limit' })
   }
-  const orderNo = String(ins.id).padStart(4, '0')
-  await env.DB.prepare('UPDATE orders SET order_no = ? WHERE id = ?').bind(orderNo, ins.id).run()
+  const { price } = ins
 
   // The order is saved. Now send email + SMS in the background (each on its own); the retry timer covers failures.
   ctx.waitUntil(notifyOrder(env, ins.id).catch((e) => logEvent(env, 'notify_crash', String(e))))
 
-  return json({ ok: true, orderNo, rolls, total: price.total, priceNote: mixedNote(price), status: 'pending', test: preview })
+  return json({ ok: true, orderNo: ins.orderNo, rolls, total: price.total, priceNote: mixedNote(price), status: 'pending', test: preview })
 }

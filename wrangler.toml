@@ -1,6 +1,6 @@
 # Glazed & Confused KC: one Cloudflare Worker serves the website AND the order server.
 # Free plan. Secrets are NEVER written here: set them with `npx wrangler secret put NAME --env test`.
-name = "gc-site-local"
+name = "gc-site"
 main = "worker/index.ts"
 compatibility_date = "2026-12-01"
 
@@ -27,14 +27,14 @@ migrations_dir = "migrations"
 [env.test]
 name = "gc-site-test"
 vars = { ENVIRONMENT = "test", NOTIFY_MODE = "mock", NOTIFY_EMAIL_TO = "glazedandconfusedkc@gmail.com", NOTIFY_EMAIL_FROM = "orders@glazedandconfusedkc.com", SITE_URL = "https://gc-site-test.workers.dev" }
-d1_databases = [{ binding = "DB", database_name = "gc-orders-test", database_id = "REPLACE_WITH_TEST_DB_ID", migrations_dir = "migrations" }]
+d1_databases = [{ binding = "DB", database_name = "gc-orders-test", database_id = "279b4a45-b167-41db-927c-18585211a7d9", migrations_dir = "migrations" }]
 triggers = { crons = ["*/5 * * * *"] }
 # Uncomment after Email Routing is approved and the Gmail is verified:
 # send_email = [{ name = "EMAIL", destination_address = "glazedandconfusedkc@gmail.com" }]
 
 # ---------- Production (only after Carlos approves launch) ----------
 [env.production]
-name = "gc-site"
+name = "gc-site-production"
 vars = { ENVIRONMENT = "production", NOTIFY_MODE = "live", NOTIFY_EMAIL_TO = "glazedandconfusedkc@gmail.com", NOTIFY_EMAIL_FROM = "orders@glazedandconfusedkc.com", SITE_URL = "https://glazedandconfusedkc.com" }
 d1_databases = [{ binding = "DB", database_name = "gc-orders", database_id = "REPLACE_WITH_PROD_DB_ID", migrations_dir = "migrations" }]
 triggers = { crons = ["*/5 * * * *"] }
