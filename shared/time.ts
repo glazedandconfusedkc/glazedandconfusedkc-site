@@ -29,3 +29,8 @@ export function kcFormat(utcMs: number): string {
     timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
   }).format(new Date(utcMs))
 }
+
+/** Today's date in Kansas City, 'YYYY-MM-DD'. */
+export const kcDate = (utcMs: number) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(utcMs))
+/** UTC -> 'YYYY-MM-DD HH:MM' in Kansas City. */
+export const kcLocal = (utcMs: number) => new Date(utcMs + offsetMs(utcMs)).toISOString().slice(0, 16).replace('T', ' ')

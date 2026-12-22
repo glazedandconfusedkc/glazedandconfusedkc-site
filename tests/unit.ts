@@ -1,8 +1,9 @@
 // Unit checks that don't need the server: KC time + daylight saving, schedule phases, pricing.
 import { kcToUtc, kcFormat } from '../shared/time'
 import { bestPrice, normalizePhone } from '../shared/pricing'
-import { phaseAt, dayStates, loadSettings } from '../worker/availability'
-import { week, prices, mixed } from '../shared/week'
+import { dayStates, loadSettings } from '../worker/availability'
+import { nameKey } from '../worker/drops'
+import { DEFAULT_PRICES, PALETTE, cleanDrop, checkDrop, emptyDrop, toWeek, type DropData, type Prices } from '../shared/week'
 
 let pass = 0, fail = 0
 const check = (name: string, ok: boolean, d = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && d ? ' -> ' + d : ''}`) }
@@ -15,38 +16,45 @@ check('Day after fall-back (Nov 2 2026) 9:00 = 15:00 UTC', kcToUtc('2026-11-02 0
 check('Format shows KC time', kcFormat(Date.UTC(2026, 11, 21, 18, 0)).includes('12:00 PM'), kcFormat(Date.UTC(2026, 11, 21, 18, 0)))
 check('Empty/invalid time is not a date', Number.isNaN(kcToUtc('')) && Number.isNaN(kcToUtc('Dec 21')))
 
-// Schedule phases
-const ann = kcToUtc(week.announce), end = kcToUtc(week.ends)
-check('One minute before announce = before (ordering closed)', phaseAt(ann - 60000) === 'before')
-check('At announce = live', phaseAt(ann) === 'live')
-check('One minute after end = after (closes by itself)', phaseAt(end + 60000) === 'after')
-const s0 = { orderingOpen: true, days: {} }
-check('Before announce: no day can be ordered', dayStates(ann - 60000, s0, {}).days.every((d) => !d.available && d.reason === 'not_open'))
-const wedNight = kcToUtc('2026-12-31 00:30')
-const st = dayStates(wedNight, s0, {})
-check('After Wednesday ends, Wed is closed but Sat stays open', !st.days[0].available && st.days[0].reason === 'past' && st.days[1].available)
-
-// A bake day moved to a new date keeps no limit
-const satDay = week.bakeDays[1], keep = satDay.date
-satDay.date = '2027-01-09'
-const moved = dayStates(ann + 60000, s0, {}).days[1]
-satDay.date = keep
-check('New date = no limit carried over = closed', moved.limit === null && moved.reason === 'no_limit', JSON.stringify(moved.reason))
-check('Real site starts with ordering OFF until it is switched on', (await loadSettings({ ENVIRONMENT: 'production', DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } } as never)).orderingOpen === false)
+// A drop's life
+const day = (date: string, all: number | null = 40) => ({ date, preorderOnly: false, byText: false, stops: [{ where: 'Downtown KC', when: 'after 11 a.m.' }], limits: { all, flavor: null, og: null }, cutoff: '' })
+const drop: DropData = { ...emptyDrop(), name: 'MilkRun', days: [day('2026-12-30'), day('2027-01-02')] }
+const ann = kcToUtc('2026-12-21 12:00'), cur = (d = drop) => ({ id: 1, publishAt: ann, data: d, week: toWeek(d, 10) }), s0 = { orderingOpen: true, days: {} }
+check('Before the announcement: nothing can be ordered', dayStates(ann - 60000, cur(), s0, {}).days.every((d) => !d.available))
+check('At the announcement: open', dayStates(ann, cur(), s0, {}).days.every((d) => d.available))
+check('Comes down by itself at 3 PM on the last bake day', !dayStates(kcToUtc('2027-01-02 15:01'), cur(), s0, {}).live && dayStates(kcToUtc('2027-01-02 14:59'), cur(), s0, {}).live)
+const st = dayStates(kcToUtc('2026-12-31 00:30'), cur(), s0, {})
+check('After Wednesday ends, Wed is closed but Sat stays open', st.days[0].reason === 'past' && st.days[1].available)
+check('No limit = closed, never unlimited', dayStates(ann, cur({ ...drop, days: [day('2027-01-09', null)] }), s0, {}).days[0].reason === 'no_limit')
+const lum = (h: string) => { const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] }
+check('Every weekly color is easy to read (contrast 4.5+)', Object.values(PALETTE).every((c) => { const [a, b] = [lum(c.bg), lum(c.ink)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05) >= 4.5 }))
+check('Same flavor however it is typed', ['MilkRun', 'milk run', 'Milk-Run!', 'The MilkRun'].every((n) => nameKey(n) === 'milkrun') && nameKey('Black Cat S\u2019mores') === nameKey("Black Cat S'mores"))
+check('Junk never breaks the editor', [null, 5, 'x', [], { days: 'no', build: {}, prices: 7 }, { days: [null, {}] }].every((x) => Array.isArray(cleanDrop(x).days)))
+check('Real site starts with ordering OFF until it is switched on', (await loadSettings({ ENVIRONMENT: 'production', DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } } as never, [])).orderingOpen === false)
 
 // Pricing: compare against an independent brute force for every combination up to 30 + 30
 const straight = (q: number, p: { one: number; six: number; twelve: number }) => { let best = Infinity; for (let a = 0; a * 12 <= q; a++) for (let b = 0; a * 12 + b * 6 <= q; b++) best = Math.min(best, a * p.twelve + b * p.six + (q - a * 12 - b * 6) * p.one); return best }
-let bad = ''
-for (let f = 0; f <= 30; f++) for (let o = 0; o <= 30; o++) {
-  let want = Infinity
-  for (let m12 = 0; m12 * 6 <= Math.min(f, o); m12++) for (let m6 = 0; m12 * 6 + m6 * 3 <= Math.min(f, o); m6++) {
-    const used = m12 * 6 + m6 * 3
-    want = Math.min(want, m12 * mixed.twelve + m6 * mixed.six + straight(f - used, prices.flavor) + straight(o - used, prices.og))
+const wrong = (P: Prices) => {
+  for (let f = 0; f <= 30; f++) for (let o = 0; o <= 30; o++) {
+    let want = Infinity
+    for (let m12 = 0; m12 * 6 <= Math.min(f, o); m12++) for (let m6 = 0; m12 * 6 + m6 * 3 <= Math.min(f, o); m6++) {
+      const used = m12 * 6 + m6 * 3
+      want = Math.min(want, m12 * P.mixed.twelve + m6 * P.mixed.six + straight(f - used, P.flavor) + straight(o - used, P.og))
+    }
+    if (bestPrice(f, o, P).total !== want) return `${f}/${o}: got ${bestPrice(f, o, P).total}, cheapest ${want}`
   }
-  if (bestPrice(f, o).total !== want && !bad) bad = `${f}/${o}: got ${bestPrice(f, o).total}, cheapest ${want}`
+  return ''
 }
-check('Cheapest valid price for all 961 combinations (0-30 of each)', !bad, bad)
-check('Mixed box only used with an even split available', bestPrice(6, 0).mixedHalfDozens === 0 && bestPrice(3, 3).mixedHalfDozens === 1)
+check('Cheapest valid price for all 961 combinations (0-30 of each)', !wrong(DEFAULT_PRICES), wrong(DEFAULT_PRICES))
+let odd = '', tried = 0
+const rnd = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1))
+while (tried < 40 && !odd) {
+  const t = () => { const one = rnd(3, 12), six = rnd(one * 3, one * 6); return { one, six, twelve: rnd(six, six * 2) } }, P = { flavor: t(), og: t(), mixed: { six: rnd(15, 60), twelve: rnd(30, 110) } }
+  if (checkDrop({ ...drop, prices: P }, { now: ann, goesOut: ann, alreadyLive: true }).some((x) => x.at === 'prices')) continue
+  tried++; odd = wrong(P)
+}
+check('Still the cheapest with 40 random price lists the editor would accept', !odd, odd)
+check('Mixed box only used with an even split available', bestPrice(6, 0, DEFAULT_PRICES).mixedHalfDozens === 0 && bestPrice(3, 3, DEFAULT_PRICES).mixedHalfDozens === 1)
 
 // Phone
 check('Phone: accepts (816) 555-0123, 816.555.0123, +18165550123', ['(816) 555-0123', '816.555.0123', '+18165550123'].every((p) => normalizePhone(p) === '8165550123'))

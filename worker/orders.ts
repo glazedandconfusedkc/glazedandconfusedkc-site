@@ -1,13 +1,14 @@
 import type { Env } from './env'
-import { week, maxPerItem, type Stop } from '../shared/week'
+import { maxPerItem, hasLimit, type Stop } from '../shared/week'
 import { bestPrice, mixedNote, normalizePhone } from '../shared/pricing'
-import { json, ipHash, logEvent, isProd, sameOrigin } from './util'
-import { loadSettings, requestedByDay, dayStates, type DayState } from './availability'
+import { json, ipHash, logEvent, sameOrigin } from './util'
+import { statesFor, type DayState } from './availability'
+import { currentDrop, getDrop, asCurrent, type Current } from './drops'
 import { notifyOrder } from './notify'
 
 type Body = {
   qtyFlavor?: unknown; qtyOg?: unknown; dayId?: unknown; stopId?: unknown
-  name?: unknown; phone?: unknown; idemKey?: unknown; company?: unknown; startedAt?: unknown
+  dropId?: unknown; total?: unknown; name?: unknown; phone?: unknown; idemKey?: unknown; company?: unknown; startedAt?: unknown
 }
 
 const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN)
@@ -24,8 +25,8 @@ async function findExisting(env: Env, where: string, ...args: unknown[]): Promis
 const SAME_ORDER = "phone = ? AND week_key = ? AND bake_day_id = ? AND qty_flavor = ? AND qty_og = ? AND status != 'canceled' AND created_at > ?"
 
 type NewOrder = {
-  idemKey: string; qf: number; qo: number; name: string; phone: string; ds: DayState; stop: Stop
-  ip: string | null; test: boolean; source: 'web' | 'manual' | 'backup'; dupWindowMs: number; note?: string
+  cur: Current; idemKey: string; qf: number; qo: number; name: string; phone: string; ds: DayState; stop: Stop
+  ip: string | null; source: 'web' | 'manual' | 'backup'; dupWindowMs: number; note?: string
 }
 
 /**
@@ -34,8 +35,8 @@ type NewOrder = {
  * rolls set aside by hand) AND that it isn't a repeat, so two orders at the same instant can't oversell.
  */
 export async function insertOrder(env: Env, o: NewOrder): Promise<{ ok: true; id: number; orderNo: string; price: ReturnType<typeof bestPrice> } | { ok: false; existing: Existing | null }> {
-  const { ds, stop, qf, qo } = o
-  const price = bestPrice(qf, qo), rolls = qf + qo, now = Date.now(), wk = ds.day.date, day = ds.day.id, none = 1_000_000
+  const { cur, ds, stop, qf, qo } = o, { week } = cur
+  const price = bestPrice(qf, qo, week.prices), rolls = qf + qo, now = Date.now(), wk = ds.day.date, day = ds.day.id, none = 1_000_000
   const since = now - o.dupWindowMs
   const taken = (col: string, hold: string) =>
     `(SELECT COALESCE(SUM(${col}), 0) FROM orders WHERE week_key = ? AND bake_day_id = ? AND status != 'canceled' AND test = 0)
@@ -44,8 +45,8 @@ export async function insertOrder(env: Env, o: NewOrder): Promise<{ ok: true; id
   const res = await env.DB.batch<{ id: number }>([
     env.DB.prepare(
       `INSERT INTO orders (idem_key, created_at, week_key, flavor_no, flavor_name, bake_day_id, bake_day_label, bake_date, stop_id, stop_where, stop_when,
-         name, phone, qty_flavor, qty_og, rolls, total, price_note, ip_hash, test, source, email_status, sms_status, admin_note)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         name, phone, qty_flavor, qty_og, rolls, total, price_note, ip_hash, source, email_status, sms_status, admin_note, drop_id, prices)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
        WHERE ${taken('rolls', 'qty_flavor + qty_og')} + ? <= ?
          AND (? = 0 OR ${taken('qty_flavor', 'qty_flavor')} + ? <= ?)
          AND (? = 0 OR ${taken('qty_og', 'qty_og')} + ? <= ?)
@@ -54,10 +55,10 @@ export async function insertOrder(env: Env, o: NewOrder): Promise<{ ok: true; id
        RETURNING id`,
     ).bind(
       o.idemKey, now, wk, week.flavor.no, week.flavor.name, day, ds.day.label, ds.day.date, stop.id, stop.where, stop.when,
-      o.name, o.phone, qf, qo, rolls, price.total, mixedNote(price), o.ip, o.test ? 1 : 0, o.source, notify, notify, o.note ?? null,
-      wk, day, wk, day, o.test ? 0 : rolls, ds.limit ?? none,
-      qf, wk, day, wk, day, o.test ? 0 : qf, ds.flavorLimit ?? none,
-      qo, wk, day, wk, day, o.test ? 0 : qo, ds.ogLimit ?? none,
+      o.name, o.phone, qf, qo, rolls, price.total, mixedNote(price), o.ip, o.source, notify, notify, o.note ?? null, cur.id, JSON.stringify(week.prices),
+      wk, day, wk, day, rolls, ds.limit ?? none,
+      qf, wk, day, wk, day, qf, ds.flavorLimit ?? none,
+      qo, wk, day, wk, day, qo, ds.ogLimit ?? none,
       o.phone, wk, day, qf, qo, since,
     ),
     env.DB.prepare("UPDATE orders SET order_no = printf('%04d', id) WHERE idem_key = ? AND order_no IS NULL").bind(o.idemKey),
@@ -77,12 +78,14 @@ export async function addOrderByHand(env: Env, f: FormData): Promise<string> {
   const name = String(f.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)
   const phone = normalizePhone(String(f.get('phone') ?? ''))
   if (name.length < 2 || !phone) return 'NOT saved: a name and a 10-digit phone number are needed. For rolls without a customer, use "Set rolls aside" instead.'
-  const [dayId, stopId] = String(f.get('pickup') ?? '').split('|')
-  const st = dayStates(Date.now(), await loadSettings(env), await requestedByDay(env), true)
-  if (week.practice && isProd(env)) return 'NOT saved: the real bake week has not been loaded yet.'
+  // Uses the drop that was on screen, so a texted order for last week still gets last week's flavor and prices.
+  const [dropId, dayId, stopId] = String(f.get('pickup') ?? '').split('|')
+  const row = await getDrop(env, Number(dropId) || 0)
+  if (!row?.live) return 'NOT saved: that drop isn\'t published.'
+  const cur = asCurrent(row), st = await statesFor(env, cur)
   const ds = st.days.find((d) => d.day.id === dayId), stop = ds?.day.stops.find((s) => s.id === stopId)
   if (!ds || !stop) return 'NOT saved: pick a bake day and pickup spot.'
-  if (ds.reason === 'no_limit') return `NOT saved: set a roll limit for ${ds.day.label} first.`
+  if (!hasLimit(ds.day.limits)) return `NOT saved: set a roll limit for ${ds.day.label} first.`
   const code = String(f.get('code') ?? '').trim().toLowerCase()
   if (code && !/^[a-z0-9]{8}$/.test(code)) return 'NOT saved: the backup code is the 8 letters and numbers in the backup email.'
   if (code) {
@@ -90,17 +93,12 @@ export async function addOrderByHand(env: Env, f: FormData): Promise<string> {
     if (had) return `Already saved as #${had.orderNo}. Nothing was added, so it isn't counted twice.`
   }
   const r = await insertOrder(env, {
-    idemKey: `${code || crypto.randomUUID().slice(0, 8)}-hand-${crypto.randomUUID()}`, qf, qo, name, phone, ds, stop,
-    ip: null, test: false, source: code ? 'backup' : 'manual', dupWindowMs: 14 * 86400000, note: String(f.get('note') ?? '').slice(0, 200),
+    idemKey: `${code || crypto.randomUUID().slice(0, 8)}-hand-${crypto.randomUUID()}`, qf, qo, name, phone, cur, ds, stop,
+    ip: null, source: code ? 'backup' : 'manual', dupWindowMs: 14 * 86400000, note: String(f.get('note') ?? '').slice(0, 200),
   })
   if (r.ok) return `Saved as #${r.orderNo}: ${qf + qo} rolls, $${r.price.total}. It now counts against ${ds.day.label}.`
   if (r.existing) return `Already saved as #${r.existing.orderNo} (same phone, day and rolls). Nothing was added.`
   return `NOT saved: that doesn't fit in what's left for ${ds.day.label}. Raise the limit or release rolls you set aside first.`
-}
-
-/** Preview of a not-yet-live week is allowed only on the test site, and those orders are marked TEST. */
-export function previewAllowed(req: Request, env: Env) {
-  return !isProd(env) && req.headers.get('x-gc-preview') === '1'
 }
 
 export async function createOrder(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -134,19 +132,19 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
   const phone = normalizePhone(typeof b.phone === 'string' ? b.phone : '')
   if (!phone) return fail('Add a valid 10-digit US phone number so Carlos can text you.', 400, { field: 'phone' })
 
-  // Practice bake days can never take an order on the real site, whatever the switches say.
-  if (week.practice && isProd(env)) return fail('Ordering is closed right now. Follow us on Instagram for the next drop, or text us.', 409, { reason: 'closed' })
-
-  const preview = previewAllowed(req, env)
-  const st = dayStates(Date.now(), await loadSettings(env), await requestedByDay(env), preview)
-  if (!st.orderingOpen) return fail('Ordering is closed right now. Follow us on Instagram for the next drop, or text us.', 409, { reason: 'closed' })
+  const cur = await currentDrop(env), st = await statesFor(env, cur)
+  // The page was open while Carlos published something new. Never mix one week's cart with another week's menu.
+  if (cur && b.dropId != null && int(b.dropId) !== cur.id) return fail('The menu just changed. Nothing was sent. Refresh the page to see this week\'s rolls.', 409, { reason: 'changed' })
+  if (!cur || !st.orderingOpen) return fail('Ordering is closed right now. Follow us on Instagram for the next drop, or text us.', 409, { reason: 'closed' })
+  const { week } = cur
   const ds = st.days.find((d) => d.day.id === b.dayId)
   if (!ds) return fail('Pick a bake day.', 400, { field: 'day' })
   if (!ds.available) {
     const why = { sold_out: 'is sold out', closed: 'is closed for orders', cutoff: 'is past the order deadline', past: 'has passed', not_open: 'is not open yet', no_limit: 'is not open yet', '': '' }[ds.reason]
     return fail(`${ds.day.label} ${why}. Please pick another day or text us.`, 409, { reason: ds.reason })
   }
-  const stop = ds.day.stops.find((s) => s.id === b.stopId) ?? (ds.day.stops.length === 1 ? ds.day.stops[0] : undefined)
+  const stop = ds.day.stops.find((s) => s.id === b.stopId) ?? (!b.stopId && ds.day.stops.length === 1 ? ds.day.stops[0] : undefined)
+  if (!stop && b.stopId) return fail('That pickup spot or time just changed. Nothing was sent. Refresh the page and pick again.', 409, { reason: 'changed' })
   if (!stop) return fail('Pick a pickup spot.', 400, { field: 'stop' })
   if (qf > 0 && ds.flavorSoldOut) return fail(`${week.flavor.name} is sold out for ${ds.day.label}.`, 409, { reason: 'flavor_sold_out' })
   if (qo > 0 && ds.ogSoldOut) return fail(`The OG is sold out for ${ds.day.label}.`, 409, { reason: 'og_sold_out' })
@@ -154,11 +152,15 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
   if (ds.ogRemaining != null && qo > ds.ogRemaining) return fail(`Only ${ds.ogRemaining} of The OG left for ${ds.day.label}.`, 409, { reason: 'og_limit', left: ds.ogRemaining })
   if (ds.remaining != null && rolls > ds.remaining) return fail(`Only ${ds.remaining} rolls left for ${ds.day.label}.`, 409, { reason: 'limit', left: ds.remaining })
 
+  // The customer must pay exactly what they saw.
+  const due = bestPrice(qf, qo, week.prices).total
+  if (b.total != null && int(b.total) !== due) return fail('Prices were just updated. Nothing was sent. Refresh the page to see the new total.', 409, { reason: 'changed' })
+
   // Likely accidental repeat: same phone, same day, same rolls in the last 15 minutes.
   const dup = await findExisting(env, SAME_ORDER, phone, ds.day.date, ds.day.id, qf, qo, Date.now() - 15 * 60 * 1000)
   if (dup) return json({ ok: true, duplicate: true, ...dup })
 
-  const ins = await insertOrder(env, { idemKey, qf, qo, name, phone, ds, stop, ip, test: preview, source: 'web', dupWindowMs: 15 * 60 * 1000 })
+  const ins = await insertOrder(env, { idemKey, qf, qo, name, phone, cur, ds, stop, ip, source: 'web', dupWindowMs: 15 * 60 * 1000 })
   if (!ins.ok) {
     if (ins.existing) return json({ ok: true, duplicate: true, ...ins.existing })
     return fail(`Sorry, those rolls for ${ds.day.label} just got taken. Please lower the number, pick another day or text us.`, 409, { reason: 'limit' })
@@ -168,5 +170,5 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
   // The order is saved. Now send email + SMS in the background (each on its own); the retry timer covers failures.
   ctx.waitUntil(notifyOrder(env, ins.id).catch((e) => logEvent(env, 'notify_crash', String(e))))
 
-  return json({ ok: true, orderNo: ins.orderNo, rolls, total: price.total, priceNote: mixedNote(price), status: 'pending', test: preview })
+  return json({ ok: true, orderNo: ins.orderNo, rolls, total: price.total, priceNote: mixedNote(price), status: 'pending' })
 }

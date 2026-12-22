@@ -1,5 +1,4 @@
 // Backup path (Web3Forms) and text messages. Every network call here is faked: nothing real is sent.
-import { week, prices } from '../shared/week'
 import { smsText, smsShort, SMS_MAX, notifyOrder, type OrderRow } from '../worker/notify'
 import type { Env } from '../worker/env'
 import type { OrderInput } from '../site/src/api'
@@ -12,12 +11,12 @@ let calls: Call[] = []
 const reply = (status: number, body: unknown) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
 const fake = (fn: (c: Call, n: number) => Response) => { calls = []; g.fetch = async (url: string, init: any) => { const c = { url, body: JSON.parse(init?.body ?? 'null') }; calls.push(c); return fn(c, calls.length) } }
 const realTimeout = g.setTimeout; g.setTimeout = (f: any, ms: number) => realTimeout(f, Math.min(ms, 5))
-const o: OrderInput = { qtyFlavor: 3, qtyOg: 3, dayId: 'sat', stopId: 'ls', name: 'Alex Smith', phone: '8165550123', idemKey: 'abcd1234-0000-4000-8000-000000000000', startedAt: 0, company: '' }
+const o: OrderInput = { dropId: 1, total: 29, qtyFlavor: 3, qtyOg: 3, dayId: 'sat', stopId: 'ls', name: 'Alex Smith', phone: '8165550123', idemKey: 'abcd1234-0000-4000-8000-000000000000', startedAt: 0, company: '' }
 const toBackup = () => calls.filter((c) => c.url.includes('web3forms'))
 const toServer = () => calls.filter((c) => c.url === '/api/order')
 
 async function main() {
-  g.location = { hostname: 'glazedandconfusedkc.com', search: '' }
+  g.location = { hostname: 'glazedandconfusedkc.com', search: '' }; g.window = g
   const prod = await import('../site/src/api')
 
   fake(() => reply(409, { ok: false, error: 'Saturday is sold out', reason: 'sold_out' }))
@@ -46,9 +45,9 @@ async function main() {
 
   // Texts: worst-case lengths across every day and stop, longest name, biggest order
   let longFull = 0, longShort = 0
-  const base = { id: 1, order_no: '0042', created_at: 0, flavor_name: week.flavor.name, bake_date: '', phone: '8165550123', price_note: null, status: 'pending', test: 0 }
-  for (const name of ['Alex Smith', 'Maximiliana Montgomery-Featherstonehaugh the Third']) for (const [f, og] of [[3, 3], [48, 48]]) for (const flavor_name of [week.flavor.name, 'Strawberry Cheesecake'])
-    for (const d of week.bakeDays) for (const s of d.stops) {
+  const base = { id: 1, order_no: '0042', created_at: 0, flavor_name: 'MilkRun', bake_date: '', phone: '8165550123', price_note: null, status: 'pending', test: 0 }
+  for (const name of ['Alex Smith', 'Maximiliana Montgomery-Featherstonehaugh the Third']) for (const [f, og] of [[3, 3], [48, 48]]) for (const flavor_name of ['MilkRun', 'Black Cat S\u2019mores Deluxe Edit'])
+    for (const s of [{ where: 'Pickup spot by text', when: 'Time set by text' }, { where: "Lee's Summit", when: '9:30 a.m.' }, { where: 'Downtown Kansas City, by the city market', when: 'after 11 a.m. until sold out ok' }]) { const d = { label: 'Sat, Jan 2' }
       const row = { ...base, name, flavor_name, qty_flavor: f, qty_og: og, rolls: f + og, total: 432, bake_day_label: d.label, stop_where: s.where, stop_when: s.when } as OrderRow
       longFull = Math.max(longFull, smsText(row).length); longShort = Math.max(longShort, smsShort(row).length)
     }
@@ -80,5 +79,4 @@ async function main() {
 
   console.log(`\n${pass}/${pass + fail} passed`); process.exit(fail ? 1 : 0)
 }
-void prices
 main()

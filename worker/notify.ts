@@ -14,11 +14,11 @@ const statusLabel = (s: string) => ({ pending: 'Awaiting confirmation', confirme
 
 /** Never let a text go past this many characters: Textbelt only splits texts up to 256 bytes. */
 export const SMS_MAX = 250
-const ascii = (s: string) => s.replace(/[^\x0A\x20-\x7E]/g, '')
+const ascii = (s: string) => s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-').normalize('NFKD').replace(/[^\x0A\x20-\x7E]/g, '')
 
 /** One-credit version (about 90 characters): same facts, tighter. Turned on with SMS_STYLE = "short". */
 export function smsShort(o: OrderRow): string {
-  const what = [o.qty_flavor ? `${o.qty_flavor} ${o.flavor_name.slice(0, 16)}` : '', o.qty_og ? `${o.qty_og} OG` : ''].filter(Boolean).join(' + ')
+  const what = [o.qty_flavor ? `${o.qty_flavor} ${ascii(o.flavor_name).slice(0, 16)}` : '', o.qty_og ? `${o.qty_og} OG` : ''].filter(Boolean).join(' + ')
   const spot = /by text/i.test(o.stop_where) ? 'spot by text' : `${o.stop_where} ${o.stop_when}`
   // Everything but the name is fixed; the name gets whatever room is left in 120 characters.
   const head = `${o.test ? 'TEST ' : ''}G&C #${o.order_no} `
@@ -33,7 +33,7 @@ export function smsShort(o: OrderRow): string {
 export function smsText(o: OrderRow): string {
   const lines = [
     `${o.test ? '[TEST] ' : ''}G&C KC NEW ORDER #${o.order_no}`,
-    `Customer: ${o.name.replace(/[^\x20-\x7E]/g, '').slice(0, 30)}`,
+    `Customer: ${ascii(o.name).slice(0, 30)}`,
     ...(o.qty_flavor ? [`${o.qty_flavor} x ${o.flavor_name}`] : []),
     ...(o.qty_og ? [`${o.qty_og} x The OG`] : []),
     `Total: ${o.rolls} roll${o.rolls === 1 ? '' : 's'} - $${o.total}`,

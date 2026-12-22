@@ -1,14 +1,13 @@
-import { prices, mixed } from './week'
-
-type P = { one: number; six: number; twelve: number }
+import type { Prices, Tier } from './week'
 
 /** Straight bundles for one product: dozens, then half dozens, then singles. */
-export const cost = (q: number, p: P) => Math.floor(q / 12) * p.twelve + Math.floor((q % 12) / 6) * p.six + (q % 6) * p.one
+export const cost = (q: number, p: Tier) => Math.floor(q / 12) * p.twelve + Math.floor((q % 12) / 6) * p.six + (q % 6) * p.one
 
 export type Price = { total: number; mixedDozens: number; mixedHalfDozens: number }
 
 /** Cheapest valid total for f flavor rolls + o OG rolls, using even-split mixed boxes (6+6, 3+3) when they help. */
-export function bestPrice(f: number, o: number): Price {
+export function bestPrice(f: number, o: number, prices: Prices): Price {
+  const { mixed } = prices
   let best: Price = { total: cost(f, prices.flavor) + cost(o, prices.og), mixedDozens: 0, mixedHalfDozens: 0 }
   const both = Math.min(f, o)
   for (let a = 0; a * 6 <= both; a++) {

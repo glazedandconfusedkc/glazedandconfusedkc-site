@@ -6,11 +6,12 @@
     "build": "npm --prefix site run build",
     "dev": "npm run build && wrangler dev --local",
     "db:local": "wrangler d1 migrations apply gc-orders --local",
-    "test": "tsx tests/unit.ts && tsx tests/backup-and-sms.ts && node tests/run.mjs",
+    "test": "tsx tests/unit.ts && tsx tests/backup-and-sms.ts && node tests/run.mjs && node tests/weekly.mjs",
     "deploy:test": "npm run build && wrangler deploy --env test"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251201.0",
+    "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
     "typescript": "^5.9.0",
     "wrangler": "^4.50.0"

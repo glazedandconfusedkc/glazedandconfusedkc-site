@@ -2,26 +2,23 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react'
 import './v5.css'
 import { photos } from './photos'
-import { drops } from '../../shared/flavors'
 import { bestPrice as sharedBest, normalizePhone } from '../../shared/pricing'
 import { maxPerItem } from '../../shared/week'
-import { week, prices, contact, mixed, founder, isProdSite } from './week'
+import { week, prices, contact, mixed, founder, isProdSite, isPreview, cast, photo, ogPhoto, dropId } from './week'
 import { useAvailability, sendOrder, sendVote, newKey } from './api'
 
 // ---------------------------------------------------------------------------
 // Glazed & Confused KC, version 5
 // Cinematic release scene (C) + street energy in one bold section (B) + editorial order (A).
-// Weekly edits still happen only in week.ts (and data.ts when a flavor joins the Cast).
+// The weekly drop comes from /admin (Weekly drop). Nothing here changes week to week.
 // ---------------------------------------------------------------------------
 
-const last = [...drops].reverse()[0]
-const sameAsWeek = week.no === last.no
-const feature = week.live
-  ? { no: week.no, name: week.name, aka: week.aka, photo: week.photo, build: week.build, accent: week.accent, ink: week.accentInk }
-  : { no: last.no, name: last.name, aka: last.aka, photo: last.photo, build: last.build, accent: sameAsWeek ? week.accent : last.field, ink: sameAsWeek ? week.accentInk : last.ink }
+const last = cast[cast.length - 1]
+const feature = { no: week.no, name: week.name, aka: week.aka, photo: week.photo, build: week.build, accent: week.accent, ink: week.accentInk }
 
 // Pricing lives in shared/pricing.ts so the page and the order server always agree.
-const bestPrice = (f: number, o: number) => { const p = sharedBest(f, o); return { total: p.total, m12: p.mixedDozens, m6: p.mixedHalfDozens } }
+const bestPrice = (f: number, o: number) => { const p = sharedBest(f, o, prices); return { total: p.total, m12: p.mixedDozens, m6: p.mixedHalfDozens } }
+const extra = week.live ? week.allergens.slice(4).join(', ').toLowerCase() : ''   // beyond wheat, milk, eggs, soy
 const ig = contact.instagramUrl
 const fb = contact.facebookUrl
 
@@ -132,6 +129,7 @@ function Scene() {
         <motion.h1 className="title" style={{ scale: titleScale, y: titleY }}>
           <motion.span className="tl" initial={reduce ? false : { y: '110%' }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1], delay: 0.05 }}>Glazed <em>&amp;</em></motion.span>
           <motion.span className="tl" initial={reduce ? false : { y: '110%' }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1], delay: 0.14 }}>Confused<i>KC</i></motion.span>
+          <motion.span className="slogan" style={{ opacity: copyOpacity }}><motion.span initial={reduce ? false : { y: '110%' }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1], delay: 0.26 }}>Good Things Rise.</motion.span></motion.span>
         </motion.h1>
 
         <motion.div className="hero-copy" style={{ opacity: copyOpacity, y: copyY, pointerEvents: copyEvents }}>
@@ -149,7 +147,7 @@ function Scene() {
 
         <motion.div className="slot slot-og" style={{ left: ogLeft, top: ogTop, width: ogWidth, rotate: ogRot, zIndex: 1 }}
           initial={reduce ? false : { opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1], delay: 0.25 }}>
-          <Shot src={photos.og_fr} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
+          <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
           <motion.span className="og-tag" style={{ opacity: copyOpacity }}><b>The OG</b> ${prices.og.one}</motion.span>
           <motion.div className="og-cap" style={{ opacity: ogCap }}>
             <p className="wk-kicker">Always on the menu</p>
@@ -161,7 +159,7 @@ function Scene() {
 
         <motion.div className="slot slot-ft" style={{ left: ftLeft, top: ftTop, width: ftWidth, rotate: ftRot, zIndex: 2 }}
           initial={reduce ? false : { opacity: 0, y: 80 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1], delay: 0.4 }}>
-          <Shot src={photos[feature.photo + '_fr']} alt={`${feature.name}, ${feature.aka}, in its kraft box`} />
+          <Shot src={photo(feature.photo)} alt={`${feature.name}, ${feature.aka}, in its kraft box`} />
           <motion.span className="ft-tag" style={{ opacity: copyOpacity }}><small>{week.live ? (week.note || 'This week only') : 'Last week'}</small><b>{feature.name}</b><span>{feature.aka}{week.live ? `, $${prices.flavor.one}` : ''}</span></motion.span>
         </motion.div>
 
@@ -188,14 +186,15 @@ function MobileHero() {
         <h1 className="title">
           <motion.span className="tl" {...rise(0)}>Glazed <em>&amp;</em></motion.span>
           <motion.span className="tl" {...rise(0.08)}>Confused<i>KC</i></motion.span>
+          <motion.span className="slogan" {...rise(0.16)}>Good Things Rise.</motion.span>
         </h1>
         <div className="m-shots">
           <motion.div className="m-ft" {...rise(0.2)}>
-            <Shot src={photos[feature.photo + '_fr']} alt={`${feature.name}, ${feature.aka}, in its kraft box`} />
+            <Shot src={photo(feature.photo)} alt={`${feature.name}, ${feature.aka}, in its kraft box`} />
             <p><b>{feature.name}</b> {week.live ? `$${prices.flavor.one}, this week` : 'last week'}</p>
           </motion.div>
           <motion.div className="m-og" {...rise(0.3)}>
-            <Shot src={photos.og_fr} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
+            <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
             <p><b>The OG</b> ${prices.og.one}, always</p>
           </motion.div>
           <motion.img src={photos.logo} alt="" className="m-slap" initial={reduce ? false : { scale: 1.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.7 }} />
@@ -225,7 +224,7 @@ function loadHearts(): Record<number, boolean> {
 
 // The Confused Cast: one list of every flavor. Hover or tap a name to see the roll.
 function Cast() {
-  const list = useMemo(() => [...drops].filter((d) => !(week.live && d.no === week.no)).reverse(), [])
+  const list = useMemo(() => [...cast].filter((d) => !(week.live && d.no === week.no)).reverse(), [])
   const [active, setActive] = useState(list[0].no)
   const [hearts, setHearts] = useState<Record<number, boolean>>(loadHearts)
   const [burst, setBurst] = useState<number | null>(null)
@@ -266,7 +265,7 @@ function Cast() {
                 <AnimatePresence initial={false}>
                   {on && (
                     <motion.div className="cast-inline" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3 }}>
-                      <figure className="shot"><img src={photos[x.photo + '_fr']} alt={`${x.name}, ${x.aka}`} loading="lazy" /></figure>
+                      <figure className="shot"><img src={photo(x.photo)} alt={`${x.name}, ${x.aka}`} loading="lazy" /></figure>
                       <p><span>No. {x.no}, {x.month}</span>{x.build.join(', ')}</p>
                     </motion.div>
                   )}
@@ -281,7 +280,7 @@ function Cast() {
             <motion.figure key={d.no} className="shot cast-shot"
               initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -16, scale: 0.98 }}
               transition={{ type: 'spring', stiffness: 240, damping: 26 }}>
-              <img src={photos[d.photo + '_fr']} alt={`${d.name}, ${d.aka}`} />
+              <img src={photo(d.photo)} alt={`${d.name}, ${d.aka}`} />
             </motion.figure>
           </AnimatePresence>
           <div className="cast-card">
@@ -392,7 +391,7 @@ function Order() {
   const [company, setCompany] = useState('')        // hidden spam trap
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [serverErr, setServerErr] = useState<{ msg: string; field?: string; text?: string } | null>(null)
+  const [serverErr, setServerErr] = useState<{ msg: string; field?: string; text?: string; refresh?: boolean } | null>(null)
   const [done, setDone] = useState<Extract<Awaited<ReturnType<typeof sendOrder>>, { ok: true }> | null>(null)
   const panel = useRef<HTMLDivElement>(null)
   const idem = useRef(newKey())
@@ -420,6 +419,13 @@ function Order() {
   }
   const ok = Object.values(errs).every((e) => !e)
   const deal = price.m12 || price.m6 ? `Mixed box price applied${price.m12 ? `, ${price.m12} mixed dozen` : ''}${price.m6 ? `, ${price.m6} mixed half dozen` : ''}.` : ''
+  const changed = !isPreview && !!avail && avail.dropId !== dropId
+  // A new drop went out while this page was open. Nobody mid-order gets interrupted: they see a note instead.
+  useEffect(() => {
+    if (!changed || count > 0 || done || name || phone) return
+    try { if (sessionStorage.getItem('gc-drop') === String(avail!.dropId)) return; sessionStorage.setItem('gc-drop', String(avail!.dropId)) } catch { return }
+    location.reload()
+  }, [changed]) // eslint-disable-line react-hooks/exhaustive-deps
   const closed = !week.live || (avail && !avail.orderingOpen) || (avail && usable.length === 0)
 
   const reset = () => { setDone(null); setFlavor(0); setOg(0); setTried(false); setServerErr(null); idem.current = newKey(); started.current = Date.now() }
@@ -430,10 +436,10 @@ function Order() {
     if (!ok || busy || !day || !stop) return
     setBusy(true)
     const summary = [`${flavor ? `${flavor} x ${week.name}` : ''}${flavor && og ? ', ' : ''}${og ? `${og} x The OG` : ''}`, `${count} rolls, $${total}${deal ? ` (${deal})` : ''}`, `Pickup: ${day.label}, ${stop.where} ${stop.when}`].join('\n')
-    const r = await sendOrder({ qtyFlavor: flavor, qtyOg: og, dayId: day.id, stopId: stop.id, name: name.trim(), phone, idemKey: idem.current, startedAt: started.current, company }, summary, !!avail)
+    const r = await sendOrder({ dropId, total, qtyFlavor: flavor, qtyOg: og, dayId: day.id, stopId: stop.id, name: name.trim(), phone, idemKey: idem.current, startedAt: started.current, company }, summary, !!avail)
     setBusy(false)
     if (r.ok) setDone(r)
-    else setServerErr({ msg: r.error, field: r.field, text: r.reason === 'unreachable' ? summary : undefined })
+    else setServerErr({ msg: r.error, field: r.field, text: r.reason === 'unreachable' ? summary : undefined, refresh: r.reason === 'changed' })
   }
 
   const Step = ({ label, sub, img, value, set, off, left }: { label: string; sub: string; img: string; value: number; set: (n: number) => void; off: boolean; left: number | null }) => (
@@ -495,6 +501,12 @@ function Order() {
             {done.test && <p className="o-proto">Test order on the test site. Not a real order.</p>}
             <button type="button" className="btn btn-ink" onClick={reset}>Start a new order</button>
           </div>
+        ) : changed ? (
+          <div className="o-closed" role="alert">
+            <h3>The menu just changed.</h3>
+            <p>A new drop went out while you were here. Nothing was sent.</p>
+            <a className="btn btn-orange" href="/?new#order">See this week's rolls</a>
+          </div>
         ) : closed ? (
           <div className="o-closed">
             <h3>{week.live && avail && usable.length === 0 && avail.orderingOpen ? `Sold out for this week. Thank you!` : 'Ordering opens with the next drop.'}</h3>
@@ -503,9 +515,9 @@ function Order() {
           </div>
         ) : (
           <form noValidate onSubmit={submit}>
-            {!isProdSite && <p className="o-proto">Test site: these bake days are made up and orders are practice only. Please don't enter a real customer's name or number.</p>}
-            <Step label={week.name} sub={`$${prices.flavor.one}, 6 for $${prices.flavor.six}, 12 for $${prices.flavor.twelve}`} img={photos[week.photo + '_fr']} value={flavor} set={setFlavor} off={flavorOff} left={da?.flavorLeft ?? null} />
-            <Step label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={photos.og_fr} value={og} set={setOg} off={ogOff} left={da?.ogLeft ?? null} />
+            {!isProdSite && !isPreview && <p className="o-proto">Test site: these bake days are made up and orders are practice only. Please don't enter a real customer's name or number.</p>}
+            <Step label={week.name} sub={`$${prices.flavor.one}, 6 for $${prices.flavor.six}, 12 for $${prices.flavor.twelve}`} img={photo(week.photo)} value={flavor} set={setFlavor} off={flavorOff} left={da?.flavorLeft ?? null} />
+            <Step label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={ogPhoto} value={og} set={setOg} off={ogOff} left={da?.ogLeft ?? null} />
             <fieldset className="o-stops">
               <legend>Which bake day?</legend>
               {week.days.map((d) => {
@@ -552,11 +564,12 @@ function Order() {
             </div>
             {tried && errs.rolls && <p className="o-err">{errs.rolls}</p>}
             {tried && errs.day && <p className="o-err">{errs.day}</p>}
-            {serverErr && <p className="o-err" role="alert">{serverErr.msg}{serverErr.text && <> <a href={`sms:${contact.tel}?&body=${encodeURIComponent(`Hi Carlos, order for ${name.trim()}:\n${serverErr.text}`)}`}>Text {contact.phone}</a></>}</p>}
+            {serverErr && <p className="o-err" role="alert">{serverErr.msg}{serverErr.refresh && <> <a href="/">Refresh</a></>}{serverErr.text && <> <a href={`sms:${contact.tel}?&body=${encodeURIComponent(`Hi Carlos, order for ${name.trim()}:\n${serverErr.text}`)}`}>Text {contact.phone}</a></>}</p>}
             {failed && !avail && !serverErr && <p className="o-note">Live availability didn't load. You can try sending, or just text us.</p>}
             <button type="submit" className="btn btn-orange o-send" disabled={busy}>
               {busy ? 'Sending…' : count === 0 ? 'Send order request' : `Send order request, $${total}`}
             </button>
+            {extra && <p className="o-note"><b>Allergy note:</b> {week.name} contains {extra}.</p>}
             <p className="o-fine">Sending this is a request. Your order is set once Carlos texts you to confirm. No card payment online.</p>
             <p className="o-fine o-privacy"><b>Your privacy:</b> we use your name and number only to handle your order. We don't sell them or send marketing texts. Want them removed? Text <span className="nowrap">{contact.phone}</span>.</p>
           </form>
@@ -578,7 +591,7 @@ function Footer() {
       </div>
       <div className="foot-small">
         <p>Small-batch cinnamon rolls made from scratch in Kansas City, Missouri. Pickup only. <a href={`sms:${contact.tel}`}>Text {contact.phone}</a> or <a href={`mailto:${contact.email}`}>email</a>.</p>
-        <p className="legal">This product was prepared in a home kitchen that is not subject to inspection by the Missouri Department of Health. Allergens: wheat, milk, eggs. Some flavors contain nuts or peanuts; check your label.</p>
+        <p className="legal">This product was prepared in a home kitchen that is not subject to inspection by the Missouri Department of Health. Every roll contains wheat, milk, eggs and soy.{extra && ` ${week.name} also contains ${extra}.`} Some flavors contain nuts or peanuts; check your label.</p>
       </div>
     </footer>
   )
@@ -633,6 +646,7 @@ export default function App() {
   }, [])
   return (
     <div className="v5">
+      {isPreview && <div className="pv-bar"><span><b>Preview.</b> Customers can't see this.</span> <a href={`/admin/drops/${dropId}`}>Back to the editor</a></div>}
       <Nav />
       <main>
         {wide ? <Scene /> : <MobileHero />}

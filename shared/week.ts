@@ -1,84 +1,148 @@
-// =====================================================================
-// THIS WEEK: the one file that changes each bake week.
-// The website AND the order server both read this file, so prices and
-// bake days can never disagree between the page and the order check.
-//
-// All times are Kansas City local time ("YYYY-MM-DD HH:MM"). Daylight
-// saving time is handled automatically (see shared/time.ts).
-//
-// What lives here: flavor content, photos, colors, bake days, pickup stops,
-// default production limits, announce/end times.
-// What does NOT live here: day-to-day inventory switches (open/close ordering,
-// sold out, changing a limit mid-week). Carlos changes those in /admin with
-// no code edit; /admin settings override the defaults below.
-// =====================================================================
+// WHAT A WEEKLY DROP IS. Carlos fills these in from /admin (Weekly drop). Nothing in this file changes week to week.
+// All times are Kansas City local time, 'YYYY-MM-DD HH:MM'. Daylight saving is handled in shared/time.ts.
+import { kcToUtc } from './time'
 
+export type Tier = { one: number; six: number; twelve: number }
+export type Prices = { flavor: Tier; og: Tier; mixed: { six: number; twelve: number } }
 export type Stop = { id: string; where: string; when: string }
-export type BakeDay = {
-  id: string            // short code, never reuse within a week: 'wed', 'sat'
-  date: string          // 'YYYY-MM-DD'
-  label: string         // shown to customers: 'Sat, Dec 26'
-  note: string          // one line under the day
+export type DayLimits = { all: number | null; flavor: number | null; og: number | null }
+
+/** What gets saved in the database for one weekly drop. */
+export type DropDay = {
+  date: string                      // 'YYYY-MM-DD'
   preorderOnly: boolean
-  stops: Stop[]         // pickup choices for this day
-  cutoff: string        // optional pre-order deadline 'YYYY-MM-DD HH:MM'; '' = none
+  byText: boolean                   // true = "Carlos texts you the spot and time"
+  stops: { where: string; when: string }[]
+  limits: DayLimits                 // belongs to this date only; a new week always starts blank
+  cutoff: string                    // optional pre-order deadline, '' = none
+}
+export type DropData = {
+  flavorNo: number | null           // number in the Confused Cast; null = a brand-new flavor
+  name: string; aka: string; note: string; blurb: string; build: string[]
+  photo: string                     // built-in key ('milkrun') or an uploaded photo ('/photos/xxxx')
+  ogPhoto: string                   // '' = the standard OG photo
+  accent: string                    // key from PALETTE
+  allergens: string[]               // on top of BASE_ALLERGENS
+  allergensChecked: boolean
+  updateCast: boolean               // also change this flavor's card in the Confused Cast
+  prices: Prices
+  days: DropDay[]
+  closes: string                    // when the drop comes off the site; '' = 3 PM on the last bake day
 }
 
-// ROLL LIMITS, BY EXACT DATE. They can't carry into another week: change a bake day's date and its limit is gone.
-// A bake day with no limit here stays CLOSED until Carlos sets one here or in /admin. Never copy last week's numbers.
-//   all = every roll that day.  flavor / og = optional separate limits.
-// History: MilkRun week was all 36 on Wed Dec 23 and all 60 on Sat Dec 26, 2026. Those were for that week only.
-export type DayLimit = { all?: number; flavor?: number; og?: number }
-export const limits: Record<string, DayLimit> = {
-  '2026-12-30': { all: 24 },      // PRACTICE number for the test site
-  '2027-01-02': { all: 40 },      // PRACTICE number for the test site
+/** The approved brand colors, each with the text color that stays readable on it. */
+export const PALETTE: Record<string, { label: string; bg: string; ink: string }> = {
+  charcoal: { label: 'Charcoal', bg: '#1d1a17', ink: '#fbf4e8' },
+  espresso: { label: 'Espresso', bg: '#2a1209', ink: '#fbf4e8' },
+  orange: { label: 'Orange', bg: '#e4561c', ink: '#2a1209' },
+  rust: { label: 'Deep orange', bg: '#c4410f', ink: '#fffaf2' },
+  yellow: { label: 'Yellow', bg: '#f6c21c', ink: '#2a1209' },
+  teal: { label: 'Teal', bg: '#1fb2ad', ink: '#2a1209' },
+  purple: { label: 'Purple', bg: '#7a3fc6', ink: '#fbf4e8' },
 }
-
-export const week = {
-  // PRACTICE WEEK for the test site, Dec 21 to Jan 2. These bake days are made up. While this is true the real
-  // website refuses every order, no matter what. Set to false when Carlos confirms the launch week.
-  practice: true as boolean,
-  flavor: {
-    no: 10,                       // MilkRun is back (it first dropped as No. 10)
-    name: 'MilkRun',
-    aka: 'Cookies & cream cinnamon roll',
-    note: 'Back by request',      // optional; '' for a brand-new flavor
-    photo: 'milkrun',             // file img/<photo>_fr.webp
-    blurb: 'Tangy cream cheese frosting loaded with crushed chocolate sandwich cookies.',
-    accent: '#1d1a17',            // this week's color (cookies & cream = near-black)
-    accentInk: '#fbf4e8',         // text color on top of the accent
-    build: ['Our OG dough', 'Cream cheese frosting', 'Crushed chocolate sandwich cookies'],
-  },
-  announce: '2026-12-21 12:00',   // flavor goes live on the site
-  ends: '2027-01-02 15:00',       // after the last pickup; site flips to "coming soon"
-  bakeDays: [
-    {
-      id: 'wed', date: '2026-12-30', label: 'Wed, Dec 30', note: 'Pre-order only. Spot and time by text.',
-      preorderOnly: true,
-      stops: [{ id: 'text', where: 'Pickup spot by text', when: 'Time set by text' }],
-      cutoff: '',
-    },
-    {
-      id: 'sat', date: '2027-01-02', label: 'Sat, Jan 2', note: "Lee's Summit 9:30 a.m. or Downtown KC after 11 a.m.",
-      preorderOnly: false,
-      stops: [
-        { id: 'ls', where: "Lee's Summit", when: '9:30 a.m.' },
-        { id: 'dt', where: 'Downtown KC', when: 'after 11 a.m.' },
-      ],
-      cutoff: '',
-    },
-  ] as BakeDay[],
-  lowAt: 6,                       // show "Only N left" at this many or fewer
-  allergens: 'Wheat, milk, eggs, soy',
-}
-
-export const prices = {
-  flavor: { one: 6, six: 32, twelve: 60 },
-  og: { one: 5, six: 25, twelve: 48 },
-}
-// Mixed box: even split only (3 OG + 3 Confused, or 6 + 6).
-export const mixed = { six: 29, twelve: 54 }
+export const BASE_ALLERGENS = ['Wheat', 'Milk', 'Eggs', 'Soy']
+export const EXTRA_ALLERGENS = ['Peanuts', 'Tree nuts', 'Sesame', 'Fish', 'Shellfish']
+export const DEFAULT_PRICES: Prices = { flavor: { one: 6, six: 32, twelve: 60 }, og: { one: 5, six: 25, twelve: 48 }, mixed: { six: 29, twelve: 54 } }
 export const maxPerItem = 48
+export const lowAt = 6              // show "Only N left" at this many or fewer
+
+export type BakeDay = { id: string; date: string; label: string; note: string; preorderOnly: boolean; stops: Stop[]; limits: DayLimits; cutoff: string }
+/** A drop, worked out for the website and the order server. */
+export type Week = {
+  flavor: { no: number; name: string; aka: string; note: string; photo: string; blurb: string; accent: string; accentInk: string; build: string[] }
+  ogPhoto: string; allergens: string[]; prices: Prices; ends: string; bakeDays: BakeDay[]
+}
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60)
+export const dayLabel = (date: string) => {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(Date.UTC(y, m - 1, d)))
+}
+export const closesAt = (d: DropData) => d.closes || (d.days.length ? `${[...d.days].map((x) => x.date).sort().pop()} 15:00` : '')
+
+export function toWeek(d: DropData, no: number): Week {
+  const c = PALETTE[d.accent] ?? PALETTE.charcoal
+  return {
+    flavor: { no, name: d.name, aka: d.aka, note: d.note, photo: d.photo, blurb: d.blurb, accent: c.bg, accentInk: c.ink, build: d.build },
+    ogPhoto: d.ogPhoto, allergens: [...BASE_ALLERGENS, ...d.allergens], prices: d.prices, ends: closesAt(d),
+    bakeDays: [...d.days].sort((a, b) => a.date.localeCompare(b.date)).map((x) => {
+      const stops: Stop[] = x.byText ? [{ id: 'text', where: 'Pickup spot by text', when: 'Time set by text' }]
+        : x.stops.map((s) => ({ id: slug(`${s.where} ${s.when}`), where: s.where, when: s.when }))
+      const spots = x.byText ? 'Spot and time by text.' : `${stops.map((s) => `${s.where} ${s.when}`).join(' or ')}.`
+      return { id: x.date, date: x.date, label: dayLabel(x.date), note: `${x.preorderOnly ? 'Pre-order only. ' : ''}${spots}`.replace(/\.\.$/, '.'), preorderOnly: x.preorderOnly, stops, limits: x.limits, cutoff: x.cutoff }
+    }),
+  }
+}
+
+export const emptyDrop = (): DropData => ({
+  flavorNo: null, name: '', aka: '', note: '', blurb: '', build: [], photo: '', ogPhoto: '', accent: 'charcoal',
+  allergens: [], allergensChecked: false, updateCast: false, prices: structuredClone(DEFAULT_PRICES), days: [], closes: '',
+})
+
+/** Turns whatever arrives into a safe, well-formed drop. Never throws. */
+export function cleanDrop(raw: unknown): DropData {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>
+  const t = (v: unknown, max: number) => String(v ?? '').replace(/[<>\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
+  const n = (v: unknown) => { const x = Math.floor(Number(v)); return v === '' || v == null || !Number.isFinite(x) ? null : Math.max(0, Math.min(500, x)) }
+  const usd = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0 }
+  const when = (v: unknown) => { const s = String(v ?? '').replace('T', ' ').slice(0, 16); return Number.isFinite(kcToUtc(s)) && s.length === 16 ? s : '' }
+  const tier = (p: any): Tier => ({ one: usd(p?.one), six: usd(p?.six), twelve: usd(p?.twelve) })
+  const photo = (v: unknown) => (/^(\/photos\/[a-z0-9]{8,40}|[a-z0-9]{2,30})$/.test(String(v ?? '')) ? String(v) : '')
+  return {
+    flavorNo: Number.isInteger(r.flavorNo) && r.flavorNo > 0 ? r.flavorNo : null,
+    name: t(r.name, 28), aka: t(r.aka, 50), note: t(r.note, 30), blurb: t(r.blurb, 160),
+    build: (Array.isArray(r.build) ? r.build : []).map((x: unknown) => t(x, 40)).filter(Boolean).slice(0, 6),
+    photo: photo(r.photo), ogPhoto: photo(r.ogPhoto), accent: PALETTE[r.accent] ? r.accent : 'charcoal',
+    allergens: EXTRA_ALLERGENS.filter((a) => Array.isArray(r.allergens) && r.allergens.includes(a)),
+    allergensChecked: r.allergensChecked === true, updateCast: r.updateCast === true,
+    prices: { flavor: tier(r.prices?.flavor), og: tier(r.prices?.og), mixed: { six: usd(r.prices?.mixed?.six), twelve: usd(r.prices?.mixed?.twelve) } },
+    days: (Array.isArray(r.days) ? r.days : []).slice(0, 5).map((d: any): DropDay => ({
+      date: /^\d{4}-\d{2}-\d{2}$/.test(d?.date) && Number.isFinite(kcToUtc(d.date)) ? d.date : '',
+      preorderOnly: d?.preorderOnly === true, byText: d?.byText === true,
+      stops: (Array.isArray(d?.stops) ? d.stops : []).slice(0, 4).map((s: any) => ({ where: t(s?.where, 40), when: t(s?.when, 30) })).filter((s: any) => s.where || s.when),
+      limits: { all: n(d?.limits?.all), flavor: n(d?.limits?.flavor), og: n(d?.limits?.og) }, cutoff: when(d?.cutoff),
+    })),
+    closes: when(r.closes),
+  }
+}
+
+export const hasLimit = (l: DayLimits) => l.all != null || (l.flavor != null && l.og != null)
+
+export type Problem = { at: string; msg: string }
+/** Everything that must be right before a drop can go out. `at` tells the editor which section to jump to. */
+export function checkDrop(d: DropData, o: { now: number; goesOut: number; alreadyLive: boolean }): Problem[] {
+  const p: Problem[] = [], add = (at: string, msg: string) => p.push({ at, msg })
+  if (d.name.length < 2) add('flavor', 'Give the flavor a name.')
+  if (!d.aka) add('flavor', 'Say what it is in a few words, like "Cookies & cream cinnamon roll".')
+  if (!d.blurb) add('flavor', 'Write the one-line description.')
+  if (!d.build.length) add('flavor', 'List at least one topping.')
+  if (!d.allergensChecked) add('flavor', 'Check the allergens and tick the box.')
+  if (!d.photo) add('photo', 'Add a photo of the roll.')
+  if (!d.days.length) add('days', 'Add at least one bake day.')
+  const seen = new Set<string>()
+  d.days.forEach((x, i) => {
+    const who = x.date ? dayLabel(x.date) : `Bake day ${i + 1}`
+    if (!x.date) { add('days', `${who}: pick a date.`); return }
+    if (seen.has(x.date)) add('days', `${who} is listed twice.`)
+    seen.add(x.date)
+    if (!o.alreadyLive && kcToUtc(`${x.date} 23:59`) < Math.max(o.now, o.goesOut)) add('days', `${who} is over before this drop goes out. Fix the date.`)
+    if (!x.byText && !x.stops.length) add('days', `${who}: add a pickup spot, or choose "I'll text them".`)
+    if (!x.byText && x.stops.some((s) => !s.where || !s.when)) add('days', `${who}: every pickup spot needs a place and a time.`)
+    if (new Set(x.stops.map((s) => slug(`${s.where} ${s.when}`))).size !== x.stops.length) add('days', `${who}: the same pickup spot is listed twice.`)
+    if (!hasLimit(x.limits)) add('days', `${who}: set how many rolls you're baking. Limits never carry over.`)
+    if (x.cutoff && kcToUtc(x.cutoff) > kcToUtc(`${x.date} 23:59`)) add('days', `${who}: the order deadline is after the bake day.`)
+    if (!o.alreadyLive && x.cutoff && kcToUtc(x.cutoff) <= o.goesOut) add('days', `${who}: the order deadline is before the drop goes out.`)
+  })
+  const ends = kcToUtc(closesAt(d))
+  if (d.days.length && d.days.every((x) => x.date)) {
+    if (ends < kcToUtc([...seen].sort().pop()!)) add('days', 'The drop comes down before the last bake day.')
+    else if (!o.alreadyLive && ends <= o.goesOut) add('days', 'The drop would come down before it goes out.')
+  }
+  const all: [string, number][] = [['Flavor single', d.prices.flavor.one], ['Flavor half dozen', d.prices.flavor.six], ['Flavor dozen', d.prices.flavor.twelve], ['OG single', d.prices.og.one], ['OG half dozen', d.prices.og.six], ['OG dozen', d.prices.og.twelve], ['Mixed half dozen', d.prices.mixed.six], ['Mixed dozen', d.prices.mixed.twelve]]
+  for (const [k, v] of all) if (!Number.isInteger(v) || v < 1 || v > 500) add('prices', `${k}: use a whole dollar price from $1 to $500.`)
+  for (const [k, x] of [['Flavor', d.prices.flavor], ['OG', d.prices.og]] as const) if (x.six > x.one * 6 || x.twelve > x.six * 2) add('prices', `${k}: the box costs more than buying the rolls one by one. Check for a typo.`)
+  return p
+}
 
 export const contact = {
   phone: '(816) 366-8318',
@@ -89,9 +153,9 @@ export const contact = {
   facebookUrl: 'https://www.facebook.com/profile.php?id=61595462633655',
 }
 
-// Founder section. When the portrait is ready, add img/carlos.webp and set portrait: 'img/carlos.webp'.
+// Founder section. When the portrait is ready, add img/carlos.webp and set portrait: '/img/carlos.webp'.
 export const founder = { portrait: '', portraitAlt: 'Carlos Perez, chef and founder of Glazed & Confused KC' }
 
 // Web3Forms public access key (designed to be public; used ONLY as a browser fallback if our
-// order server can't be reached, so an order is never silently lost).
+// order server can't be reached, so a request is never silently lost).
 export const web3formsKey = 'e91a8455-fa63-4fc6-a707-c33f9ef72cc3'

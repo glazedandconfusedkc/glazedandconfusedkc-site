@@ -1,7 +1,6 @@
-// THE CONFUSED CAST: every flavor so far. To add a new flavor to the archive, add one line at the
-// bottom with the next number and a photo key (file img/<photo>_fr.webp). The flavor that is live this
-// week (shared/week.ts) is hidden from this list automatically while it's on sale.
-export type Drop = {
+// THE CONFUSED CAST as of December 2026. The live list is in the database: new flavors join it by themselves when
+// Carlos publishes them. This copy filled the database the first time, and is what the page shows if the server is down.
+export type CastFlavor = {
   no: number
   name: string
   aka?: string
@@ -9,11 +8,11 @@ export type Drop = {
   build: string[]
   field: string // card colour
   ink: string
-  photo?: string // file img/<photo>_fr.webp
+  photo?: string // built-in key (img/<photo>_fr.webp) or an uploaded photo ('/photos/xxxx')
   note?: string
 }
 
-export const drops: Drop[] = [
+export const starterCast: CastFlavor[] = [
   { no: 1, name: 'Say Cheese', aka: 'Strawberry cheesecake', month: 'Sep', build: ['Cream cheese glaze', 'Strawberry jam compote', 'Graham crumble'], field: '#ff8fb1', ink: '#3a0d1c', photo: 'cheesecake' },
   { no: 2, name: 'Jam Session', aka: 'PB&J', month: 'Sep', build: ['Peanut butter frosting', 'A dollop of real jelly', 'Crushed salted peanuts'], field: '#8c3bff', ink: '#fff', photo: 'pbj', note: 'Crowd favorite' },
   { no: 3, name: 'Upper Crust', aka: 'Apple pie', month: 'Oct', build: ['Spiced glaze', 'Apple preserves', 'Graham streusel'], field: '#c8e34a', ink: '#1d2405', photo: 'applepie' },
