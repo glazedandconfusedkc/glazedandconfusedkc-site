@@ -5,7 +5,7 @@ Notifications ran in **mock mode**: the exact email and text were built and logg
 
 How to rerun: `npm run build && npm test`.
 
-## Results: server + API (133/133 passed)
+## Results: server + API (137/137 passed)
 ```
 PASS  Home page loads
 PASS  SEO title + description + share image present
@@ -14,7 +14,10 @@ PASS  Share image + favicon + robots served
 PASS  Photos and fonts served as files
 PASS  Unknown API path gives 404 JSON
 PASS  Availability: live week, both days open
-PASS  Default production limits come from shared/week.ts (Sat 60, Wed 36)
+PASS  Limit written for that exact date is enforced (Sat practice limit 40)
+PASS  Another Saturday's limit, orders, set-aside rolls and sold-out box have no effect
+PASS  A day with NO limit set is closed, never unlimited
+PASS  Separate flavor + OG limits are enough to open a day
 PASS  Price 1 flavor + 0 OG = $6
 PASS  Price 0 flavor + 1 OG = $5
 PASS  Price 3 flavor + 3 OG = $29
@@ -30,30 +33,26 @@ PASS  Client cannot set its own price (extra fields ignored)
 PASS  Order number is 4 digits, sequential
 PASS  Email notification produced (test mode, not sent)
 PASS  SMS notification produced (test mode, not sent)
-PASS  Email includes "#0013"
+PASS  Email includes "#0014"
 PASS  Email includes "Jamie Rivera"
 PASS  Email includes "(816) 555-0042"
 PASS  Email includes "3 x MilkRun"
 PASS  Email includes "3 x The OG"
 PASS  Email includes "Total rolls: 6"
 PASS  Email includes "$29"
-PASS  Email includes "Sat, Dec 26"
+PASS  Email includes "Sat, Jan 2"
 PASS  Email includes "Lee's Summit, 9:30 a.m."
 PASS  Email includes "Submitted:"
 PASS  Email includes "Awaiting confirmation"
       SMS text:
-        G&C KC NEW ORDER #0013
-        Customer: Jamie Rivera
-        3 x MilkRun
-        3 x The OG
-        Total: 6 rolls - $29
-        Pickup: Sat, Dec 26
-        Lee's Summit - 9:30 a.m.
-        Status: Awaiting confirmation
+        TEST G&C #0014 Jamie Rivera
+        3 MilkRun + 3 OG = $29
+        Sat, Jan 2, Lee's Summit 9:30 a.m.
+        Needs confirm
 PASS  SMS has order # and name
 PASS  SMS has no phone number (privacy)
 PASS  SMS is plain ASCII
-PASS  SMS fits in 2 text segments (164 chars)
+PASS  SMS fits in 2 text segments (99 chars)
 PASS  Order record saved as pending, both notifications sent
 PASS  Double tap (same form) returns same order, not a new one
 PASS  Same phone + day + rolls within 15 min is treated as a repeat
@@ -148,10 +147,11 @@ PASS  Fixed alerts leave the list
 PASS  An alert stuck for 10+ minutes shows too
 PASS  Admin "Resend text" button works
 PASS  Admin login locks for 15 min after 5 wrong tries
+PASS  Real site refuses practice bake days, even with the ordering switch on and the preview trick
 PASS  Public JavaScript has no admin password or session secret
 ```
 
-## Results: time, schedule, pricing (15/15 passed)
+## Results: time, schedule, pricing (17/17 passed)
 ```
 PASS  Dec noon KC = 18:00 UTC (CST)
 PASS  July noon KC = 17:00 UTC (CDT)
@@ -164,13 +164,15 @@ PASS  At announce = live
 PASS  One minute after end = after (closes by itself)
 PASS  Before announce: no day can be ordered
 PASS  After Wednesday ends, Wed is closed but Sat stays open
+PASS  New date = no limit carried over = closed
+PASS  Real site starts with ordering OFF until it is switched on
 PASS  Cheapest valid price for all 961 combinations (0-30 of each)
 PASS  Mixed box only used with an even split available
 PASS  Phone: accepts (816) 555-0123, 816.555.0123, +18165550123
 PASS  Phone: rejects short, letters, 0/1 area codes
 ```
 
-## Results: backup path + texts, all network calls faked (14/14 passed)
+## Results: backup path + texts, all network calls faked (16/16 passed)
 ```
 PASS  Sold out is final: no retry, no backup email
 PASS  Lost answer: retry uses the same key and gets the real order number
@@ -180,16 +182,18 @@ PASS  Backup result has no order number and no price
 PASS  Backup email says not counted, no rolls reserved, and carries the code
 PASS  Server down AND stock never loaded: no backup email, customer is asked to text
 PASS  Server and backup both down: customer is told nothing is reserved
-      typical full = 162 chars, longest full = 214; typical short = 93, longest short = 118
+      typical full = 162 chars, longest full = 214; typical short = 93, longest short = 120
         G&C #0042 Alex Smith
         3 MilkRun + 3 OG = $29
         Sat, Dec 26, Lee's Summit 9:30 a.m.
         Needs confirm
 PASS  Full text never passes 250 characters
+PASS  Short text keeps name, order number, rolls, price, pickup and status, even at its longest
 PASS  Short text always fits one 120-character piece
 PASS  Emoji and curly quotes in a name cannot double the cost
 PASS  Text goes only to Carlos and the credit balance is remembered
 PASS  Text has the order number and name, no customer phone, no web link
+PASS  Texts from the test site start with TEST
 PASS  Out of credits: text marked failed with the reason, email still sent
 ```
 

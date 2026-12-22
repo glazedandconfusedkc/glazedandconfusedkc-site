@@ -2,7 +2,7 @@ import type { Env } from './env'
 import { week, maxPerItem, type Stop } from '../shared/week'
 import { bestPrice, mixedNote, normalizePhone } from '../shared/pricing'
 import { json, ipHash, logEvent, isProd, sameOrigin } from './util'
-import { loadSettings, requestedByDay, dayStates, weekKey, type DayState } from './availability'
+import { loadSettings, requestedByDay, dayStates, type DayState } from './availability'
 import { notifyOrder } from './notify'
 
 type Body = {
@@ -35,7 +35,7 @@ type NewOrder = {
  */
 export async function insertOrder(env: Env, o: NewOrder): Promise<{ ok: true; id: number; orderNo: string; price: ReturnType<typeof bestPrice> } | { ok: false; existing: Existing | null }> {
   const { ds, stop, qf, qo } = o
-  const price = bestPrice(qf, qo), rolls = qf + qo, now = Date.now(), wk = weekKey(), day = ds.day.id, none = 1_000_000
+  const price = bestPrice(qf, qo), rolls = qf + qo, now = Date.now(), wk = ds.day.date, day = ds.day.id, none = 1_000_000
   const since = now - o.dupWindowMs
   const taken = (col: string, hold: string) =>
     `(SELECT COALESCE(SUM(${col}), 0) FROM orders WHERE week_key = ? AND bake_day_id = ? AND status != 'canceled' AND test = 0)
@@ -79,8 +79,10 @@ export async function addOrderByHand(env: Env, f: FormData): Promise<string> {
   if (name.length < 2 || !phone) return 'NOT saved: a name and a 10-digit phone number are needed. For rolls without a customer, use "Set rolls aside" instead.'
   const [dayId, stopId] = String(f.get('pickup') ?? '').split('|')
   const st = dayStates(Date.now(), await loadSettings(env), await requestedByDay(env), true)
+  if (week.practice && isProd(env)) return 'NOT saved: the real bake week has not been loaded yet.'
   const ds = st.days.find((d) => d.day.id === dayId), stop = ds?.day.stops.find((s) => s.id === stopId)
   if (!ds || !stop) return 'NOT saved: pick a bake day and pickup spot.'
+  if (ds.reason === 'no_limit') return `NOT saved: set a roll limit for ${ds.day.label} first.`
   const code = String(f.get('code') ?? '').trim().toLowerCase()
   if (code && !/^[a-z0-9]{8}$/.test(code)) return 'NOT saved: the backup code is the 8 letters and numbers in the backup email.'
   if (code) {
@@ -132,13 +134,16 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
   const phone = normalizePhone(typeof b.phone === 'string' ? b.phone : '')
   if (!phone) return fail('Add a valid 10-digit US phone number so Carlos can text you.', 400, { field: 'phone' })
 
+  // Practice bake days can never take an order on the real site, whatever the switches say.
+  if (week.practice && isProd(env)) return fail('Ordering is closed right now. Follow us on Instagram for the next drop, or text us.', 409, { reason: 'closed' })
+
   const preview = previewAllowed(req, env)
   const st = dayStates(Date.now(), await loadSettings(env), await requestedByDay(env), preview)
   if (!st.orderingOpen) return fail('Ordering is closed right now. Follow us on Instagram for the next drop, or text us.', 409, { reason: 'closed' })
   const ds = st.days.find((d) => d.day.id === b.dayId)
   if (!ds) return fail('Pick a bake day.', 400, { field: 'day' })
   if (!ds.available) {
-    const why = { sold_out: 'is sold out', closed: 'is closed for orders', cutoff: 'is past the order deadline', past: 'has passed', not_open: 'is not open yet', '': '' }[ds.reason]
+    const why = { sold_out: 'is sold out', closed: 'is closed for orders', cutoff: 'is past the order deadline', past: 'has passed', not_open: 'is not open yet', no_limit: 'is not open yet', '': '' }[ds.reason]
     return fail(`${ds.day.label} ${why}. Please pick another day or text us.`, 409, { reason: ds.reason })
   }
   const stop = ds.day.stops.find((s) => s.id === b.stopId) ?? (ds.day.stops.length === 1 ? ds.day.stops[0] : undefined)
@@ -150,7 +155,7 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
   if (ds.remaining != null && rolls > ds.remaining) return fail(`Only ${ds.remaining} rolls left for ${ds.day.label}.`, 409, { reason: 'limit', left: ds.remaining })
 
   // Likely accidental repeat: same phone, same day, same rolls in the last 15 minutes.
-  const dup = await findExisting(env, SAME_ORDER, phone, weekKey(), ds.day.id, qf, qo, Date.now() - 15 * 60 * 1000)
+  const dup = await findExisting(env, SAME_ORDER, phone, ds.day.date, ds.day.id, qf, qo, Date.now() - 15 * 60 * 1000)
   if (dup) return json({ ok: true, duplicate: true, ...dup })
 
   const ins = await insertOrder(env, { idemKey, qf, qo, name, phone, ds, stop, ip, test: preview, source: 'web', dupWindowMs: 15 * 60 * 1000 })

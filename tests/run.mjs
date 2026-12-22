@@ -19,9 +19,9 @@ function sql(command) {
 let proc
 const stop = () => { try { process.kill(-proc.pid, 'SIGTERM') } catch { /* already gone */ } }
 async function waitDown() { for (let i = 0; i < 40; i++) { try { await fetch(`${BASE}/api/availability`) } catch { return } await sleep(250) } }
-async function start(mode) {
+async function start(mode, extra = []) {
   if (proc) { stop(); await waitDown() }
-  proc = spawn('npx', ['wrangler', 'dev', '--local', '--port', String(PORT), '--test-scheduled', '--var', `NOTIFY_MODE:${mode}`], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } })
+  proc = spawn('npx', ['wrangler', 'dev', '--local', '--port', String(PORT), '--test-scheduled', '--var', `NOTIFY_MODE:${mode}`, ...extra], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } })
   for (let i = 0; i < 60; i++) {
     await sleep(500)
     try { if ((await fetch(`${BASE}/api/availability`)).ok) return } catch { /* not up yet */ }
@@ -51,7 +51,7 @@ async function admin(path, form) {
   return r
 }
 async function setDay(day, patch) {
-  const cur = { open: 'on', limit: '', flavorLimit: '', ogLimit: '', cutoff: '' }
+  const cur = { open: 'on', limit: '500', flavorLimit: '', ogLimit: '', cutoff: '' }
   const f = { day, ...cur, ...patch }
   for (const k of Object.keys(f)) if (f[k] === false) delete f[k]
   return admin('/admin/day', f)
@@ -77,8 +77,22 @@ async function main() {
   const a0 = await avail()
   check('Availability: live week, both days open', a0.phase === 'live' && a0.orderingOpen && a0.days.every((d) => d.available))
 
-  // Default limits (Sat 60 / Wed 36) are tested later; lift them so the bulk tests below fit.
-  check('Default production limits come from shared/week.ts (Sat 60, Wed 36)', a0.days.length === 2)
+  // ---------- Limits belong to one date ----------
+  { const r = await admin('/admin/login', { password: 'local-test-password' }); cookie = (r.headers.get('set-cookie') || '').split(';')[0] }
+  const over = await order({ qtyOg: 41 })
+  check('Limit written for that exact date is enforced (Sat practice limit 40)', !over.ok && over.left === 40, JSON.stringify(over))
+  sql("INSERT INTO settings (key, value) VALUES ('day:2026-12-26', '{\"limit\":60,\"flavorSoldOut\":true}')")
+  sql("INSERT INTO orders (idem_key, created_at, week_key, bake_day_id, name, phone, qty_og, rolls, total) VALUES ('oldweek', 1, '2026-12-26', 'sat', 'Old Week', '8165550001', 60, 60, 240)")
+  sql("INSERT INTO holds (created_at, week_key, bake_day_id, kind, qty_og) VALUES (1, '2026-12-26', 'sat', 'coworkers', 30)")
+  const old = await order({ qtyOg: 41 })
+  check("Another Saturday's limit, orders, set-aside rolls and sold-out box have no effect", !old.ok && old.left === 40 && !(await avail()).days[1].flavorSoldOut, JSON.stringify(old))
+  await setDay('sat', { limit: '' })
+  const nl = await order({ qtyOg: 1 })
+  check('A day with NO limit set is closed, never unlimited', !nl.ok && !(await avail()).days[1].available && (await (await admin('/admin')).text()).includes('Closed until you set a roll limit'), JSON.stringify(nl))
+  await setDay('sat', { limit: '', flavorLimit: '5', ogLimit: '5' })
+  check('Separate flavor + OG limits are enough to open a day', (await avail()).days[1].available)
+  sql("UPDATE orders SET test = 1 WHERE idem_key = 'oldweek'"); sql('DELETE FROM holds')
+  // Lift the practice limits so the bulk tests below fit.
   { const r = await admin('/admin/login', { password: 'local-test-password' }); cookie = (r.headers.get('set-cookie') || '').split(';')[0] }
   await setDay('sat', {}); await setDay('wed', {}); cookie = ''
 
@@ -101,7 +115,7 @@ async function main() {
   check('SMS notification produced (test mode, not sent)', !!sms)
   if (email) {
     const t = JSON.parse(email.detail).text
-    for (const part of [`#${first.orderNo}`, 'Jamie Rivera', '(816) 555-0042', '3 x MilkRun', '3 x The OG', 'Total rolls: 6', '$29', 'Sat, Dec 26', "Lee's Summit, 9:30 a.m.", 'Submitted:', 'Awaiting confirmation'])
+    for (const part of [`#${first.orderNo}`, 'Jamie Rivera', '(816) 555-0042', '3 x MilkRun', '3 x The OG', 'Total rolls: 6', '$29', 'Sat, Jan 2', "Lee's Summit, 9:30 a.m.", 'Submitted:', 'Awaiting confirmation'])
       check(`Email includes "${part}"`, t.includes(part), t)
   }
   if (sms) {
@@ -216,7 +230,7 @@ async function main() {
   check(`8 people order 3 rolls at once with 10 left: only 3 succeed, never oversold (${okCount} ok)`, okCount === 3 && satAfter <= satNow + 10, `${okCount} ok, ${satAfter - satNow} rolls`)
 
   // ---------- Inventory: per-roll sold out + flavor limit ----------
-  await setDay('sat', { limit: '', flavorSoldOut: 'on' })
+  await setDay('sat', { flavorSoldOut: 'on' })
   const f1 = await order({ qtyFlavor: 1 })
   const f2 = await order({ qtyOg: 2, qtyFlavor: 0 })
   check('Flavor marked sold out: flavor refused, OG still sells', !f1.ok && f1.reason === 'flavor_sold_out' && f2.ok, JSON.stringify([f1, f2]))
@@ -365,7 +379,7 @@ async function main() {
   check('Resend then leaves exactly one text', smsFor(g.orderNo) === 1)
   const again2 = await admin('/admin/resend', { id: gr.id, ch: 'sms' })
   check('Pressing Resend again after it went out sends nothing', smsFor(g.orderNo) === 1 && /already%20went%20out/.test(again2.headers.get('location')))
-  sql(`UPDATE orders SET sms_status='failed', sms_error='Textbelt: Out of quota', week_key='2026-12-14 12:00' WHERE id=${gr.id}`)
+  sql(`UPDATE orders SET sms_status='failed', sms_error='Textbelt: Out of quota', week_key='2026-12-14' WHERE id=${gr.id}`)
   const ap = await (await admin('/admin')).text()
   check('Failed alert from an OLDER week still shows, with the reason and a Resend button', ap.includes(`#${g.orderNo} Give Up`) && ap.includes('Out of quota') && ap.includes('Resend text'))
   await Promise.all([1, 2, 3].map(() => admin('/admin/resend', { id: gr.id, ch: 'sms' })))
@@ -380,6 +394,12 @@ async function main() {
   let lastLogin
   for (let i = 0; i < 6; i++) lastLogin = await admin('/admin/login', { password: `guess${i}` })
   check('Admin login locks for 15 min after 5 wrong tries', lastLogin.status === 429)
+
+  // ---------- Real-site safety (same code, run as production; notifications still faked) ----------
+  await start('mock', ['--var', 'ENVIRONMENT:production'])
+  const pa = await avail(), po = await order({ qtyOg: 1 }), pp = await order({ qtyOg: 1 }, { headers: { 'x-gc-preview': '1' } })
+  check('Real site refuses practice bake days, even with the ordering switch on and the preview trick', !pa.orderingOpen && pa.days.every((d) => !d.available) && !po.ok && !pp.ok, JSON.stringify([pa, po, pp]))
+  await start('mock')
 
   // ---------- No secrets in the public site ----------
   const js = await (await fetch(`${BASE}${html.match(/src="(\/assets\/[^"]+\.js)"/)[1]}`)).text()

@@ -1,7 +1,7 @@
 // Unit checks that don't need the server: KC time + daylight saving, schedule phases, pricing.
 import { kcToUtc, kcFormat } from '../shared/time'
 import { bestPrice, normalizePhone } from '../shared/pricing'
-import { phaseAt, dayStates } from '../worker/availability'
+import { phaseAt, dayStates, loadSettings } from '../worker/availability'
 import { week, prices, mixed } from '../shared/week'
 
 let pass = 0, fail = 0
@@ -22,9 +22,17 @@ check('At announce = live', phaseAt(ann) === 'live')
 check('One minute after end = after (closes by itself)', phaseAt(end + 60000) === 'after')
 const s0 = { orderingOpen: true, days: {} }
 check('Before announce: no day can be ordered', dayStates(ann - 60000, s0, {}).days.every((d) => !d.available && d.reason === 'not_open'))
-const wedNight = kcToUtc('2026-12-24 00:30')
+const wedNight = kcToUtc('2026-12-31 00:30')
 const st = dayStates(wedNight, s0, {})
 check('After Wednesday ends, Wed is closed but Sat stays open', !st.days[0].available && st.days[0].reason === 'past' && st.days[1].available)
+
+// A bake day moved to a new date keeps no limit
+const satDay = week.bakeDays[1], keep = satDay.date
+satDay.date = '2027-01-09'
+const moved = dayStates(ann + 60000, s0, {}).days[1]
+satDay.date = keep
+check('New date = no limit carried over = closed', moved.limit === null && moved.reason === 'no_limit', JSON.stringify(moved.reason))
+check('Real site starts with ordering OFF until it is switched on', (await loadSettings({ ENVIRONMENT: 'production', DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } } as never)).orderingOpen === false)
 
 // Pricing: compare against an independent brute force for every combination up to 30 + 30
 const straight = (q: number, p: { one: number; six: number; twelve: number }) => { let best = Infinity; for (let a = 0; a * 12 <= q; a++) for (let b = 0; a * 12 + b * 6 <= q; b++) best = Math.min(best, a * p.twelve + b * p.six + (q - a * 12 - b * 6) * p.one); return best }

@@ -48,6 +48,7 @@ Without `ADMIN_PASSWORD` and `SESSION_SECRET`, /admin stays locked. The order fo
    Credits expire after a year with no use.
 
 ## 7. Real test, then launch (needs your explicit approval)
+0. Do the ChatGPT review BEFORE switching to live messages. Otherwise every review order texts you and uses credits. Messages from the test site start with TEST.
 1. With your OK: set the test site to `NOTIFY_MODE = "live"` and place one test order. You should get one email and one text.
 2. Launch: connect the production Worker `gc-site-production` (same repo, branch you approve, deploy command `npx wrangler deploy --env production`), add the custom domain `glazedandconfusedkc.com` in the Worker's Settings > Domains & Routes.
 3. Keep the old site files in `legacy/` until you're happy, then archive.

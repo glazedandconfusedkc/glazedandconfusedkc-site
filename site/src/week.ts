@@ -15,6 +15,7 @@ function preview(): boolean {
 
 function isLive(): boolean {
   if (preview()) return true
+  if (w.practice && /(^|\.)glazedandconfusedkc\.com$/.test(location.hostname)) return false   // never show practice days on the real site
   const now = Date.now()
   return now >= kcToUtc(w.announce) && now <= kcToUtc(w.ends)
 }

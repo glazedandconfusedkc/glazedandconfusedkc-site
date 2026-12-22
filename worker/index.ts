@@ -1,5 +1,6 @@
 import type { Env } from './env'
-import { json, logEvent } from './util'
+import { week } from '../shared/week'
+import { json, logEvent, isProd } from './util'
 import { createOrder, previewAllowed } from './orders'
 import { loadSettings, requestedByDay, dayStates, publicView } from './availability'
 import { vote } from './votes'
@@ -12,6 +13,7 @@ export default {
     try {
       if (url.pathname === '/api/availability' && req.method === 'GET') {
         const st = dayStates(Date.now(), await loadSettings(env), await requestedByDay(env), previewAllowed(req, env))
+        if (week.practice && isProd(env)) { st.orderingOpen = false; st.days.forEach((d) => { d.available = false; d.reason = 'not_open' }) }
         return json(publicView(st))
       }
       if (url.pathname === '/api/order' && req.method === 'POST') return await createOrder(req, env, ctx)

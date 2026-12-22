@@ -503,7 +503,7 @@ function Order() {
           </div>
         ) : (
           <form noValidate onSubmit={submit}>
-            {!isProdSite && <p className="o-proto">Test site: orders here are practice only. Please don't enter a real customer's name or number.</p>}
+            {!isProdSite && <p className="o-proto">Test site: these bake days are made up and orders are practice only. Please don't enter a real customer's name or number.</p>}
             <Step label={week.name} sub={`$${prices.flavor.one}, 6 for $${prices.flavor.six}, 12 for $${prices.flavor.twelve}`} img={photos[week.photo + '_fr']} value={flavor} set={setFlavor} off={flavorOff} left={da?.flavorLeft ?? null} />
             <Step label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={photos.og_fr} value={og} set={setOg} off={ogOff} left={da?.ogLeft ?? null} />
             <fieldset className="o-stops">

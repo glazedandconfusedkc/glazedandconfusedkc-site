@@ -21,13 +21,23 @@ export type BakeDay = {
   note: string          // one line under the day
   preorderOnly: boolean
   stops: Stop[]         // pickup choices for this day
-  limit: number | null  // default limit for ALL rolls that day (null = no limit)
-  flavorLimit: number | null // default limit for the rotating flavor only (null = none)
-  ogLimit: number | null     // default limit for The OG only (null = none)
   cutoff: string        // optional pre-order deadline 'YYYY-MM-DD HH:MM'; '' = none
 }
 
+// ROLL LIMITS, BY EXACT DATE. They can't carry into another week: change a bake day's date and its limit is gone.
+// A bake day with no limit here stays CLOSED until Carlos sets one here or in /admin. Never copy last week's numbers.
+//   all = every roll that day.  flavor / og = optional separate limits.
+// History: MilkRun week was all 36 on Wed Dec 23 and all 60 on Sat Dec 26, 2026. Those were for that week only.
+export type DayLimit = { all?: number; flavor?: number; og?: number }
+export const limits: Record<string, DayLimit> = {
+  '2026-12-30': { all: 24 },      // PRACTICE number for the test site
+  '2027-01-02': { all: 40 },      // PRACTICE number for the test site
+}
+
 export const week = {
+  // PRACTICE WEEK for the test site, Dec 21 to Jan 2. These bake days are made up. While this is true the real
+  // website refuses every order, no matter what. Set to false when Carlos confirms the launch week.
+  practice: true as boolean,
   flavor: {
     no: 10,                       // MilkRun is back (it first dropped as No. 10)
     name: 'MilkRun',
@@ -40,22 +50,22 @@ export const week = {
     build: ['Our OG dough', 'Cream cheese frosting', 'Crushed chocolate sandwich cookies'],
   },
   announce: '2026-12-21 12:00',   // flavor goes live on the site
-  ends: '2026-12-26 15:00',       // after the last pickup; site flips to "coming soon"
+  ends: '2027-01-02 15:00',       // after the last pickup; site flips to "coming soon"
   bakeDays: [
     {
-      id: 'wed', date: '2026-12-23', label: 'Wed, Dec 23', note: 'Pre-order only. Spot and time by text.',
+      id: 'wed', date: '2026-12-30', label: 'Wed, Dec 30', note: 'Pre-order only. Spot and time by text.',
       preorderOnly: true,
       stops: [{ id: 'text', where: 'Pickup spot by text', when: 'Time set by text' }],
-      limit: 36, flavorLimit: null, ogLimit: null, cutoff: '',
+      cutoff: '',
     },
     {
-      id: 'sat', date: '2026-12-26', label: 'Sat, Dec 26', note: "Lee's Summit 9:30 a.m. or Downtown KC after 11 a.m.",
+      id: 'sat', date: '2027-01-02', label: 'Sat, Jan 2', note: "Lee's Summit 9:30 a.m. or Downtown KC after 11 a.m.",
       preorderOnly: false,
       stops: [
         { id: 'ls', where: "Lee's Summit", when: '9:30 a.m.' },
         { id: 'dt', where: 'Downtown KC', when: 'after 11 a.m.' },
       ],
-      limit: 60, flavorLimit: null, ogLimit: null, cutoff: '',
+      cutoff: '',
     },
   ] as BakeDay[],
   lowAt: 6,                       // show "Only N left" at this many or fewer

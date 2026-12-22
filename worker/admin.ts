@@ -3,7 +3,7 @@ import { week } from '../shared/week'
 import { kcFormat } from '../shared/time'
 import { formatPhone } from '../shared/pricing'
 import { esc, hmac, safeEqual, ipHash, logEvent, isProd, sameOrigin } from './util'
-import { loadSettings, requestedByDay, dayStates, saveDaySettings, setOrderingOpen, weekKey, activeHolds } from './availability'
+import { loadSettings, requestedByDay, dayStates, saveDaySettings, setOrderingOpen, dateOf, weekDates, inDates, activeHolds } from './availability'
 import { resend, needsAttention } from './notify'
 import { addOrderByHand } from './orders'
 import { tally } from './votes'
@@ -91,7 +91,7 @@ async function dashboard(req: Request, env: Env, flash = '') {
   const showAll = url.searchParams.get('all') === '1'
   const st = dayStates(Date.now(), await loadSettings(env), await requestedByDay(env))
   const settings = await loadSettings(env)
-  const rows = (await env.DB.prepare(`SELECT * FROM orders WHERE week_key = ? ${showAll ? '' : "AND status != 'canceled'"} ORDER BY bake_day_id, stop_id, created_at`).bind(weekKey()).all<Row>()).results ?? []
+  const rows = (await env.DB.prepare(`SELECT * FROM orders WHERE week_key IN ${inDates()} ${showAll ? '' : "AND status != 'canceled'"} ORDER BY week_key, stop_id, created_at`).bind(...weekDates()).all<Row>()).results ?? []
   const holds = await activeHolds(env)
   const alerts = await needsAttention(env)
   const credit = await env.DB.prepare("SELECT value FROM settings WHERE key = 'sms_credit'").first<{ value: string }>()
@@ -103,7 +103,7 @@ async function dashboard(req: Request, env: Env, flash = '') {
   const dayCards = st.days.map((d) => {
     const reqd = rows.filter((r) => r.bake_day_id === d.day.id && r.status !== 'canceled' && !r.test)
     const byStop = d.day.stops.map((s) => `${esc(s.where)}: ${reqd.filter((r) => r.stop_id === s.id).reduce((a, r) => a + r.rolls, 0)}`).join(' / ')
-    const stateLabel = d.available ? '<span class="pill sent">Taking orders</span>' : `<span class="pill failed">${esc({ not_open: 'Ordering off', closed: 'Closed', sold_out: 'Sold out', cutoff: 'Past deadline', past: 'Day passed', '': '' }[d.reason])}</span>`
+    const stateLabel = d.available ? '<span class="pill sent">Taking orders</span>' : `<span class="pill failed">${esc({ not_open: 'Ordering off', no_limit: 'Needs a roll limit', closed: 'Closed', sold_out: 'Sold out', cutoff: 'Past deadline', past: 'Day passed', '': '' }[d.reason])}</span>`
     const over = [
       d.limit != null && d.used.rolls > d.limit ? `${d.used.rolls - d.limit} over your total limit` : '',
       d.flavorLimit != null && d.used.flavor > d.flavorLimit ? `${d.used.flavor - d.flavorLimit} over your ${fl} limit` : '',
@@ -116,6 +116,7 @@ async function dashboard(req: Request, env: Env, flash = '') {
     const parts = (f: number, o: number) => [f ? `${f} ${fl}` : '', o ? `${o} OG` : ''].filter(Boolean).join(' + ')
     return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px"><b>${esc(d.day.label)}</b>${stateLabel}</div>
 <div class="big">${d.used.rolls} rolls spoken for</div>
+${d.reason === 'no_limit' ? '<p class="warn">Closed until you set a roll limit. Limits never carry over from another week.</p>' : ''}
 ${over.length ? `<p class="warn">You are ${over.join(' and ')}. Bake more, or release some rolls.</p>` : ''}
 <table class="mini"><thead><tr><th></th><th>Ordered</th><th>Set aside</th><th>Limit</th><th>Left</th></tr></thead><tbody>
 ${line(fl, d.used.flavor, d.held.flavor, d.flavorLimit, d.flavorRemaining)}
@@ -172,6 +173,7 @@ ${(['email', 'sms'] as const).filter((ch) => a[`${ch}_bad`]).map((ch) => `<div><
   const body = `<header><b>G&amp;C KC orders</b><span>${esc(week.flavor.name)} week</span>
 <span><a href="/admin/export.csv">Download CSV</a> &nbsp; <a href="/admin?all=${showAll ? '0' : '1'}">${showAll ? 'Hide' : 'Show'} canceled</a> &nbsp; <a href="/admin/logout">Sign out</a></span></header>
 <main>${prodWarn}${flash ? `<p class="ok">${esc(flash)}</p>` : ''}
+${week.practice ? `<p class="warn">PRACTICE bake days.${isProd(env) ? ' The real site refuses all orders until the real week is loaded.' : ' Dates and limits are made up for testing.'}</p>` : ''}
 ${alertCard}
 <div class="card"><form method="post" action="/admin/ordering"><b>Online ordering is ${st.orderingOpen ? 'ON' : 'OFF'}</b>
 <span class="muted"> (site schedule: ${esc(week.announce)} to ${esc(week.ends)} KC time; phase now: ${esc(st.phase)})</span>
@@ -186,7 +188,7 @@ ${alertCard}
 }
 
 async function exportCsv(env: Env) {
-  const rows = (await env.DB.prepare('SELECT * FROM orders WHERE week_key = ? ORDER BY created_at').bind(weekKey()).all<Row>()).results ?? []
+  const rows = (await env.DB.prepare(`SELECT * FROM orders WHERE week_key IN ${inDates()} ORDER BY created_at`).bind(...weekDates()).all<Row>()).results ?? []
   const cols = ['order_no', 'created', 'status', 'paid', 'name', 'phone', 'bake_day', 'pickup', 'flavor_qty', 'og_qty', 'rolls', 'total', 'price_note', 'email', 'sms', 'test', 'note', 'source']
   const q = (v: unknown) => {
     let s = String(v ?? '')
@@ -195,7 +197,7 @@ async function exportCsv(env: Env) {
   }
   const lines = rows.map((r) => [r.order_no, kcFormat(r.created_at), r.status, r.paid ? 'yes' : 'no', r.name, formatPhone(r.phone), r.bake_day_label, `${r.stop_where} ${r.stop_when}`, r.qty_flavor, r.qty_og, r.rolls, r.total, r.price_note, r.email_status, r.sms_status, r.test ? 'yes' : '', r.admin_note, r.source].map(q).join(','))
   return new Response([cols.join(','), ...lines].join('\n'), {
-    headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="gc-orders-${weekKey().slice(0, 10)}.csv"`, 'cache-control': 'no-store' },
+    headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="gc-orders-${weekDates()[0]}.csv"`, 'cache-control': 'no-store' },
   })
 }
 
@@ -228,7 +230,8 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
         flavorSoldOut: !!f.get('flavorSoldOut'), ogSoldOut: !!f.get('ogSoldOut'),
         cutoff: String(f.get('cutoff') ?? '').replace('T', ' ').slice(0, 16),
       })
-      flash = 'Bake day saved. The website shows the change within a minute.'
+      const saved = dayStates(Date.now(), await loadSettings(env), {}, true).days.find((d) => d.day.id === dayId)
+      flash = saved?.reason === 'no_limit' ? 'Saved, but this day is CLOSED: it needs a roll limit.' : 'Bake day saved. The website shows the change within a minute.'
     } else if (url.pathname === '/admin/hold') {
       const dayId = String(f.get('day')), kind = String(f.get('kind'))
       if (!week.bakeDays.some((d) => d.id === dayId) || !HOLD_KINDS[kind]) return html('Unknown day or type', 400)
@@ -237,7 +240,7 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
       if (qf + qo === 0) flash = 'Nothing set aside: enter how many rolls.'
       else {
         await env.DB.prepare('INSERT INTO holds (created_at, week_key, bake_day_id, kind, label, qty_flavor, qty_og) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .bind(Date.now(), weekKey(), dayId, kind, String(f.get('label') ?? '').trim().slice(0, 60) || null, qf, qo).run()
+          .bind(Date.now(), dateOf(dayId), dayId, kind, String(f.get('label') ?? '').trim().slice(0, 60) || null, qf, qo).run()
         flash = `${qf + qo} rolls set aside. The website can no longer sell them.`
       }
     } else if (url.pathname === '/admin/release') {

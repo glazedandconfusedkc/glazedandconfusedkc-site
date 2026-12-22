@@ -1,7 +1,7 @@
 import type { Env } from './env'
 import { kcFormat } from '../shared/time'
 import { formatPhone } from '../shared/pricing'
-import { logEvent, esc } from './util'
+import { logEvent, esc, isProd } from './util'
 
 export type OrderRow = {
   id: number; order_no: string; created_at: number; flavor_name: string
@@ -20,7 +20,13 @@ const ascii = (s: string) => s.replace(/[^\x0A\x20-\x7E]/g, '')
 export function smsShort(o: OrderRow): string {
   const what = [o.qty_flavor ? `${o.qty_flavor} ${o.flavor_name.slice(0, 16)}` : '', o.qty_og ? `${o.qty_og} OG` : ''].filter(Boolean).join(' + ')
   const spot = /by text/i.test(o.stop_where) ? 'spot by text' : `${o.stop_where} ${o.stop_when}`
-  return ascii(`${o.test ? 'TEST ' : ''}G&C #${o.order_no} ${ascii(o.name).trim().slice(0, 20)}\n${what} = $${o.total}\n${o.bake_day_label}, ${spot}\nNeeds confirm`).slice(0, 120)
+  // Everything but the name is fixed; the name gets whatever room is left in 120 characters.
+  const head = `${o.test ? 'TEST ' : ''}G&C #${o.order_no} `
+  const rest = ascii(`\n${what} = $${o.total}\n${o.bake_day_label}, ${spot}`)
+  const status = '\nNeeds confirm'
+  const room = Math.max(12, 120 - head.length - rest.length - status.length)
+  const top = head + ascii(o.name).trim().slice(0, room)
+  return top + rest.slice(0, 120 - top.length - status.length) + status   // the status line is never cut
 }
 
 /** Full SMS text (Carlos's format). Plain ASCII on purpose: one fancy character (like an em dash) roughly halves what fits. */
@@ -117,6 +123,7 @@ async function deliver(env: Env, id: number, ch: 'email' | 'sms') {
   if (claim.meta.changes !== 1) return 'skipped'
   const o = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(id).first<OrderRow>()
   if (!o) return 'skipped'
+  if (!isProd(env)) o.test = 1   // anything sent from the test site says TEST
   try {
     await (ch === 'email' ? sendEmail(env, o) : sendSms(env, o))
     await env.DB.prepare(`UPDATE orders SET ${ch}_status = 'sent', ${ch}_sent_at = ?, ${ch}_error = NULL WHERE id = ?`).bind(Date.now(), id).run()

@@ -56,6 +56,8 @@ async function main() {
   console.log(`      typical full = ${smsText(typical).length} chars, longest full = ${longFull}; typical short = ${smsShort(typical).length}, longest short = ${longShort}`)
   console.log(smsShort(typical).split('\n').map((l) => '        ' + l).join('\n'))
   check(`Full text never passes ${SMS_MAX} characters`, longFull <= SMS_MAX && SMS_MAX < 256)
+  const long = smsShort({ ...typical, name: 'Maximiliana Montgomery-Featherstonehaugh', flavor_name: 'Strawberry Cheesecake', qty_flavor: 48, qty_og: 48, total: 432 })
+  check('Short text keeps name, order number, rolls, price, pickup and status, even at its longest', ['#0042', 'Maximiliana', '48 Strawberry', '48 OG', '$432', 'Sat, Dec 26', "Lee's Summit", 'Needs confirm'].every((t) => long.includes(t)), long)
   check('Short text always fits one 120-character piece', longShort <= 120)
   const odd = { ...typical, name: 'Jos\u00e9 \u201cPepe\u201d \ud83c\udf00 N\u00fa\u00f1ez' }
   check('Emoji and curly quotes in a name cannot double the cost', [smsText(odd), smsShort(odd)].every((t) => /^[\x0A\x20-\x7E]*$/.test(t)))
@@ -71,6 +73,7 @@ async function main() {
   await notifyOrder(env, 1)
   check('Text goes only to Carlos and the credit balance is remembered', status.sms === 'sent' && calls.length === 1 && calls[0].body.phone === '8165550000' && saved.some((x) => x.left === 48), { status, saved })
   check('Text has the order number and name, no customer phone, no web link', /#0042/.test(calls[0].body.message) && /Alex Smith/.test(calls[0].body.message) && !/0123|http/.test(calls[0].body.message))
+  check('Texts from the test site start with TEST', calls[0].body.message.includes('TEST'), calls[0].body.message)
   fake(() => reply(200, { success: false, error: 'Out of quota', quotaRemaining: 0 }))
   await notifyOrder(env, 1)
   check('Out of credits: text marked failed with the reason, email still sent', status.sms === 'failed' && status.email === 'sent' && saved.includes('Textbelt: Out of quota'), { status, saved })
