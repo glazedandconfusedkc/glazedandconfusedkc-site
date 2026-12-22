@@ -1,0 +1,37 @@
+import { prices, mixed } from './week'
+
+type P = { one: number; six: number; twelve: number }
+
+/** Straight bundles for one product: dozens, then half dozens, then singles. */
+export const cost = (q: number, p: P) => Math.floor(q / 12) * p.twelve + Math.floor((q % 12) / 6) * p.six + (q % 6) * p.one
+
+export type Price = { total: number; mixedDozens: number; mixedHalfDozens: number }
+
+/** Cheapest valid total for f flavor rolls + o OG rolls, using even-split mixed boxes (6+6, 3+3) when they help. */
+export function bestPrice(f: number, o: number): Price {
+  let best: Price = { total: cost(f, prices.flavor) + cost(o, prices.og), mixedDozens: 0, mixedHalfDozens: 0 }
+  const both = Math.min(f, o)
+  for (let a = 0; a * 6 <= both; a++) {
+    for (let b = 0; a * 6 + b * 3 <= both; b++) {
+      const used = a * 6 + b * 3
+      const total = a * mixed.twelve + b * mixed.six + cost(f - used, prices.flavor) + cost(o - used, prices.og)
+      if (total < best.total) best = { total, mixedDozens: a, mixedHalfDozens: b }
+    }
+  }
+  return best
+}
+
+export function mixedNote(p: Price): string {
+  if (!p.mixedDozens && !p.mixedHalfDozens) return ''
+  const parts = []
+  if (p.mixedDozens) parts.push(`${p.mixedDozens} mixed dozen`)
+  if (p.mixedHalfDozens) parts.push(`${p.mixedHalfDozens} mixed half dozen`)
+  return `Mixed box price applied: ${parts.join(', ')}.`
+}
+
+/** US phone -> 10 digits, or '' if not valid. */
+export function normalizePhone(raw: string): string {
+  const d = String(raw ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')
+  return /^[2-9]\d{2}[2-9]\d{6}$/.test(d) ? d : ''
+}
+export const formatPhone = (d: string) => (d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d)

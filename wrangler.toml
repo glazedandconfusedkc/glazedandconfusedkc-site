@@ -1,0 +1,41 @@
+# Glazed & Confused KC: one Cloudflare Worker serves the website AND the order server.
+# Free plan. Secrets are NEVER written here: set them with `npx wrangler secret put NAME --env test`.
+name = "gc-site-local"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "site/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/admin", "/admin/*"]
+
+[vars]
+ENVIRONMENT = "local"
+NOTIFY_MODE = "mock"
+NOTIFY_EMAIL_TO = "glazedandconfusedkc@gmail.com"
+NOTIFY_EMAIL_FROM = "orders@glazedandconfusedkc.com"
+SITE_URL = "http://localhost:8787"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gc-orders"
+database_id = "local-only"
+migrations_dir = "migrations"
+
+# ---------- Test site: gc-site-test.<account>.workers.dev (does NOT touch the real domain) ----------
+[env.test]
+name = "gc-site-test"
+vars = { ENVIRONMENT = "test", NOTIFY_MODE = "mock", NOTIFY_EMAIL_TO = "glazedandconfusedkc@gmail.com", NOTIFY_EMAIL_FROM = "orders@glazedandconfusedkc.com", SITE_URL = "https://gc-site-test.workers.dev" }
+d1_databases = [{ binding = "DB", database_name = "gc-orders-test", database_id = "REPLACE_WITH_TEST_DB_ID", migrations_dir = "migrations" }]
+triggers = { crons = ["*/5 * * * *"] }
+# Uncomment after Email Routing is approved and the Gmail is verified:
+# send_email = [{ name = "EMAIL", destination_address = "glazedandconfusedkc@gmail.com" }]
+
+# ---------- Production (only after Carlos approves launch) ----------
+[env.production]
+name = "gc-site"
+vars = { ENVIRONMENT = "production", NOTIFY_MODE = "live", NOTIFY_EMAIL_TO = "glazedandconfusedkc@gmail.com", NOTIFY_EMAIL_FROM = "orders@glazedandconfusedkc.com", SITE_URL = "https://glazedandconfusedkc.com" }
+d1_databases = [{ binding = "DB", database_name = "gc-orders", database_id = "REPLACE_WITH_PROD_DB_ID", migrations_dir = "migrations" }]
+triggers = { crons = ["*/5 * * * *"] }
+send_email = [{ name = "EMAIL", destination_address = "glazedandconfusedkc@gmail.com" }]

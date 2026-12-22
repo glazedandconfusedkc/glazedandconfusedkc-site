@@ -1,19 +1,17 @@
-# Glazed & Confused KC — website
+# Glazed & Confused KC website (V5.1 + ordering)
 
-Small-batch cinnamon rolls from Kansas City. Live address: glazedandconfusedkc.com (hosted on Cloudflare Pages).
+One Cloudflare Worker serves the V5.1 site and a small order server. Free plan.
 
-## What's in here (plain English)
-- **home.html, order.html, menu.html, about.html, contact.html** — the 5 pages.
-- **index.html** — the front door; sends visitors to the Home page.
-- **style.css** — the look: colors, fonts, spacing.
-- **config.js** — THE weekly settings file: bake days, flavor of the week, roll caps, photos. Usually the only file that changes each week.
-- **app.js** — shared page behavior (menu, footer, rolls-left badge).
-- **order.js** — the order form; sends orders by email through Web3Forms.
-- **logo.png, favicon.png, share.png** — logo, browser-tab icon, and the preview image when the link is shared.
+- `site/` the approved V5.1 page (React + Vite). Photos and fonts are separate files in `site/public/`.
+- `shared/` the weekly config (`week.ts`), flavor list, pricing and Kansas City time helpers, used by the page AND the server.
+- `worker/` order API, availability/inventory, notifications (email + text), admin page, retry timer.
+- `migrations/` database tables.
+- `tests/` automated tests. `docs/` setup, weekly update, test plan.
+- `legacy/` the previous 5-page draft site, kept for reference.
 
-## Rules
-- Nothing goes live without Carlos's OK.
-- Real food photos only.
-- Footer keeps the Missouri home-kitchen notice and allergens on every page.
+Weekly update: see `docs/WEEKLY.md`. First-time setup: `docs/SETUP.md`.
 
-Decisions and history: see website-decisions.md in the Claude project.
+Local run: `npm ci && npm --prefix site ci && npm run build && npm run db:local && npx wrangler dev --local`
+(create a `.dev.vars` with ADMIN_PASSWORD, SESSION_SECRET, HASH_SALT; it is git-ignored).
+
+Secrets are never stored in this repo.

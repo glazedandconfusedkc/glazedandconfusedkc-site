@@ -1,0 +1,639 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react'
+import './v5.css'
+import { photos } from './photos'
+import { drops } from '../../shared/flavors'
+import { bestPrice as sharedBest, normalizePhone } from '../../shared/pricing'
+import { maxPerItem } from '../../shared/week'
+import { week, prices, contact, mixed, founder, isPreview } from './week'
+import { useAvailability, sendOrder, sendVote, newKey } from './api'
+
+// ---------------------------------------------------------------------------
+// Glazed & Confused KC, version 5
+// Cinematic release scene (C) + street energy in one bold section (B) + editorial order (A).
+// Weekly edits still happen only in week.ts (and data.ts when a flavor joins the Cast).
+// ---------------------------------------------------------------------------
+
+const last = [...drops].reverse()[0]
+const sameAsWeek = week.no === last.no
+const feature = week.live
+  ? { no: week.no, name: week.name, aka: week.aka, photo: week.photo, build: week.build, accent: week.accent, ink: week.accentInk }
+  : { no: last.no, name: last.name, aka: last.aka, photo: last.photo, build: last.build, accent: sameAsWeek ? week.accent : last.field, ink: sameAsWeek ? week.accentInk : last.ink }
+
+// Pricing lives in shared/pricing.ts so the page and the order server always agree.
+const bestPrice = (f: number, o: number) => { const p = sharedBest(f, o); return { total: p.total, m12: p.mixedDozens, m6: p.mixedHalfDozens } }
+const ig = contact.instagramUrl
+const fb = contact.facebookUrl
+
+function useWide() {
+  const q = '(min-width: 960px)'
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q)
+    const on = () => setWide(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
+function Nav() {
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
+  return (
+    <header className="nav">
+      <a href="#top" className="nav-brand" aria-label="Glazed & Confused KC, home">
+        <img src={photos.mascot} alt="" />
+        <span>Glazed &amp; Confused <i>KC</i></span>
+      </a>
+      <nav className={`nav-links${open ? ' open' : ''}`} aria-label="Main">
+        <a href="#week" onClick={close}>This week</a>
+        <a href="#cast" onClick={close}>Every flavor</a>
+        <a href="#chef" onClick={close}>Our story</a>
+        <a href="#pickup" onClick={close}>Pickup</a>
+        <a href="#contact" onClick={close}>Contact</a>
+      </nav>
+      <a href="#order" className="nav-order">Order</a>
+      <button type="button" className="nav-menu" aria-expanded={open} aria-label="Menu" onClick={() => setOpen((o) => !o)}><span /><span /></button>
+    </header>
+  )
+}
+
+// Weekly info block, shared by the desktop scene and the phone layout.
+function WeekInfo() {
+  return (
+    <div className="wk">
+      <p className="wk-kicker">{week.live ? (week.note ? `${week.note}. Confused flavor No. ${week.no}` : `Confused flavor No. ${week.no}, this week only`) : 'Last week'}</p>
+      <h2 className="wk-name">{feature.name}</h2>
+      <p className="wk-aka">{feature.aka}{week.live && week.blurb ? `. ${week.blurb}` : ''}</p>
+      <ul className="wk-build">{feature.build.map((b) => <li key={b}>{b}</li>)}</ul>
+      {week.live ? (
+        <>
+          <ul className="wk-days">{week.days.map((d) => <li key={d.label}><b>{d.label}</b><span>{d.note}</span></li>)}</ul>
+          <div className="wk-buy">
+            <span className="wk-price">${prices.flavor.one}<small> each, ${prices.flavor.six} for 6</small></span>
+            <a href="#order" className="btn btn-ink">Order {week.name}</a>
+          </div>
+        </>
+      ) : (
+        <div className="wk-next">
+          <p><b>Drop No. {last.no + 1} lands soon.</b> Ordering opens the moment it's announced.</p>
+          <a href={ig} className="btn btn-ink">Get the reveal on Instagram</a>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// A product photo with natural proportions and a little context. No tape, no circles.
+function Shot({ src, alt, className, style }: { src: string; alt: string; className?: string; style?: Record<string, unknown> }) {
+  return (
+    <motion.figure className={`shot ${className ?? ''}`} style={style as never}>
+      <img src={src} alt={alt} draggable={false} />
+    </motion.figure>
+  )
+}
+
+// DESKTOP: the release scene. Scroll 1.5 screens: the OG steps aside, the weekly flavor takes the stage on its color.
+function Scene() {
+  const ref = useRef<HTMLElement>(null)
+  const reduce = useReducedMotion()
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] })
+  const smooth = useSpring(scrollYProgress, { stiffness: 120, damping: 26, mass: 0.4 })
+  const p: MotionValue<number> = reduce ? scrollYProgress : smooth
+  const t = (out: [number, number] | [string, string], range: [number, number] = [0.08, 0.72]) => useTransform(p, range, out as never)
+
+  const panel = t(['inset(0 0 0 100%)', 'inset(0 0 0 47%)'], [0.1, 0.62])
+  const titleScale = t([1, 0.46])
+  const titleY = t(['0vh', '-6vh'])
+  const copyOpacity = t([1, 0], [0.05, 0.3])
+  const copyY = t(['0px', '-30px'], [0.05, 0.3])
+  const copyEvents = useTransform(copyOpacity, (v: number) => (v < 0.5 ? 'none' : 'auto'))
+  const ogLeft = t(['81%', '6%'])
+  const ogTop = t(['27vh', '33vh'])
+  const ogWidth = t(['15vw', '17vw'])
+  const ogRot = t([5, 0])
+  const ftLeft = t(['56%', '51%'])
+  const ftTop = t(['9vh', '10vh'])
+  const ftWidth = t(['26vw', '22.5vw'])
+  const ftRot = t([-3, 0])
+  const sticker = t([1, 0], [0.04, 0.22])
+  const stickerRot = t([-12, -40], [0.04, 0.22])
+  const ogCap = t([0, 1], [0.55, 0.78])
+  const info = t([0, 1], [0.58, 0.82])
+  const infoX = t(['40px', '0px'], [0.58, 0.82])
+  const cue = t([1, 0], [0, 0.06])
+
+  return (
+    <section ref={ref} id="top" className="scene" style={{ '--fa': feature.accent, '--fi': feature.ink } as CSSProperties}>
+      <div className="stage">
+        <motion.div className="panel" style={{ clipPath: panel }} aria-hidden="true" />
+
+        <motion.h1 className="title" style={{ scale: titleScale, y: titleY }}>
+          <motion.span className="tl" initial={reduce ? false : { y: '110%' }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1], delay: 0.05 }}>Glazed <em>&amp;</em></motion.span>
+          <motion.span className="tl" initial={reduce ? false : { y: '110%' }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1], delay: 0.14 }}>Confused<i>KC</i></motion.span>
+        </motion.h1>
+
+        <motion.div className="hero-copy" style={{ opacity: copyOpacity, y: copyY, pointerEvents: copyEvents }}>
+          <p>Small-batch cinnamon rolls, new flavors, and a chef's standards in every bite. The OG, always. A new Confused flavor every week.</p>
+          <div className="hero-ctas">
+            <a href="#order" className="btn btn-orange">Order Your Rolls</a>
+            <a href="#cast" className="lnk">Every flavor so far</a>
+          </div>
+          {week.live && (
+            <ul className="hero-days" aria-label="Bake days this week">
+              {week.days.map((d) => <li key={d.label}><b>{d.label}</b><span>{d.preorderOnly ? 'Pre-order only' : 'Pre-order or walk-up'}</span></li>)}
+            </ul>
+          )}
+        </motion.div>
+
+        <motion.div className="slot slot-og" style={{ left: ogLeft, top: ogTop, width: ogWidth, rotate: ogRot, zIndex: 1 }}
+          initial={reduce ? false : { opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1], delay: 0.25 }}>
+          <Shot src={photos.og_fr} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
+          <motion.span className="og-tag" style={{ opacity: copyOpacity }}><b>The OG</b> ${prices.og.one}</motion.span>
+          <motion.div className="og-cap" style={{ opacity: ogCap }}>
+            <p className="wk-kicker">Always on the menu</p>
+            <h3>The OG</h3>
+            <p>Brown butter glaze. The one that started it.</p>
+            <p className="og-price">${prices.og.one} each, ${prices.og.six} for 6, ${prices.og.twelve} for 12</p>
+          </motion.div>
+        </motion.div>
+
+        <motion.div className="slot slot-ft" style={{ left: ftLeft, top: ftTop, width: ftWidth, rotate: ftRot, zIndex: 2 }}
+          initial={reduce ? false : { opacity: 0, y: 80 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1], delay: 0.4 }}>
+          <Shot src={photos[feature.photo + '_fr']} alt={`${feature.name}, ${feature.aka}, in its kraft box`} />
+          <motion.span className="ft-tag" style={{ opacity: copyOpacity }}><small>{week.live ? (week.note || 'This week only') : 'Last week'}</small><b>{feature.name}</b><span>{feature.aka}{week.live ? `, $${prices.flavor.one}` : ''}</span></motion.span>
+        </motion.div>
+
+        <motion.img src={photos.logo} alt="" className="slap" style={{ opacity: sticker, rotate: stickerRot }}
+          initial={reduce ? false : { scale: 1.8 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.85 }} />
+
+        <motion.div id="week" className="scene-info" style={{ opacity: info, x: infoX }}>
+          <WeekInfo />
+        </motion.div>
+
+        <motion.p className="cue" style={{ opacity: cue }} aria-hidden="true">Scroll<span /></motion.p>
+      </div>
+    </section>
+  )
+}
+
+// PHONES: the same story, stacked. Products are on screen right away; no scroll-jacking.
+function MobileHero() {
+  const reduce = useReducedMotion()
+  const rise = (d: number) => (reduce ? {} : { initial: { opacity: 0, y: 40 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1] as const, delay: d } })
+  return (
+    <>
+      <section id="top" className="m-hero">
+        <h1 className="title">
+          <motion.span className="tl" {...rise(0)}>Glazed <em>&amp;</em></motion.span>
+          <motion.span className="tl" {...rise(0.08)}>Confused<i>KC</i></motion.span>
+        </h1>
+        <div className="m-shots">
+          <motion.div className="m-ft" {...rise(0.2)}>
+            <Shot src={photos[feature.photo + '_fr']} alt={`${feature.name}, ${feature.aka}, in its kraft box`} />
+            <p><b>{feature.name}</b> {week.live ? `$${prices.flavor.one}, this week` : 'last week'}</p>
+          </motion.div>
+          <motion.div className="m-og" {...rise(0.3)}>
+            <Shot src={photos.og_fr} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
+            <p><b>The OG</b> ${prices.og.one}, always</p>
+          </motion.div>
+          <motion.img src={photos.logo} alt="" className="m-slap" initial={reduce ? false : { scale: 1.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.7 }} />
+        </div>
+        <p className="m-copy">Small-batch cinnamon rolls, new flavors, and a chef's standards in every bite.</p>
+        <a href="#order" className="btn btn-orange m-cta">Order Your Rolls</a>
+      </section>
+      <section id="week" className="m-week" style={{ '--fa': feature.accent, '--fi': feature.ink } as CSSProperties}>
+        <WeekInfo />
+      </section>
+    </>
+  )
+}
+
+// One anonymous id per browser, so each browser counts once per flavor in the shared tally.
+function voterId(): string {
+  try {
+    let v = localStorage.getItem('gc-voter')
+    if (!v) { v = newKey(); localStorage.setItem('gc-voter', v) }
+    return v
+  } catch { return newKey() }
+}
+
+function loadHearts(): Record<number, boolean> {
+  try { return JSON.parse(localStorage.getItem('gc-hearts') || '{}') } catch { return {} }
+}
+
+// The Confused Cast: one list of every flavor. Hover or tap a name to see the roll.
+function Cast() {
+  const list = useMemo(() => [...drops].filter((d) => !(week.live && d.no === week.no)).reverse(), [])
+  const [active, setActive] = useState(list[0].no)
+  const [hearts, setHearts] = useState<Record<number, boolean>>(loadHearts)
+  const [burst, setBurst] = useState<number | null>(null)
+  const d = list.find((x) => x.no === active) ?? list[0]
+  const total = Object.values(hearts).filter(Boolean).length
+  const toggle = (no: number) => {
+    const on = !hearts[no]
+    const next = { ...hearts, [no]: on }
+    setHearts(next)
+    if (on) { setBurst(no); setTimeout(() => setBurst((b) => (b === no ? null : b)), 650) }
+    try { localStorage.setItem('gc-hearts', JSON.stringify(next)) } catch { /* private mode */ }
+    sendVote(voterId(), no, on)
+  }
+  return (
+    <section id="cast" className="cast">
+      <div className="cast-head">
+        <h2>The Confused Cast</h2>
+        <p>Every flavor so far, newest first. Heart the ones you want back.{total > 0 && <b className="cast-count"> You've hearted {total}.</b>}</p>
+      </div>
+      <div className="cast-body">
+        <ol className="cast-list">
+          {list.map((x) => {
+            const on = x.no === active
+            return (
+              <li key={x.no} className={on ? 'on' : ''}>
+                <div className="cast-line">
+                  <button type="button" className="cast-row" onMouseEnter={() => setActive(x.no)} onFocus={() => setActive(x.no)} onClick={() => setActive(on ? -1 : x.no)} aria-expanded={on}>
+                    <span className="cast-no">{String(x.no).padStart(2, '0')}</span>
+                    <span className="cast-name">{x.name}</span>
+                    <span className="cast-aka">{x.aka}</span>
+                  </button>
+                  <button type="button" className={`cast-heart${hearts[x.no] ? ' on' : ''}`} aria-pressed={!!hearts[x.no]}
+                    aria-label={hearts[x.no] ? `Remove your vote for ${x.name}` : `Vote to bring back ${x.name}`} onClick={() => toggle(x.no)}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.1 5.2 3 1.6-1.9 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z" /></svg>
+                    {burst === x.no && <span className="burst" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ '--a': `${i * 60}deg` } as CSSProperties} />)}</span>}
+                  </button>
+                </div>
+                <AnimatePresence initial={false}>
+                  {on && (
+                    <motion.div className="cast-inline" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3 }}>
+                      <figure className="shot"><img src={photos[x.photo + '_fr']} alt={`${x.name}, ${x.aka}`} loading="lazy" /></figure>
+                      <p><span>No. {x.no}, {x.month}</span>{x.build.join(', ')}</p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </li>
+            )
+          })}
+        </ol>
+        <div className="cast-view" aria-live="polite">
+          <span className="cast-big-no" aria-hidden="true">{String(d.no).padStart(2, '0')}</span>
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.figure key={d.no} className="shot cast-shot"
+              initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -16, scale: 0.98 }}
+              transition={{ type: 'spring', stiffness: 240, damping: 26 }}>
+              <img src={photos[d.photo + '_fr']} alt={`${d.name}, ${d.aka}`} />
+            </motion.figure>
+          </AnimatePresence>
+          <div className="cast-card">
+            <p className="wk-kicker">No. {d.no}, {d.month}</p>
+            <h3>{d.name}</h3>
+            <p>{d.build.join(', ')}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// The Chef Behind the Chaos. Words are Carlos's approved intro. Portrait slot fills in from week.ts (founder.portrait).
+function Chef() {
+  const has = !!founder.portrait
+  return (
+    <section id="chef" className="chef">
+      <div className="chef-inner">
+        <figure className={`chef-photo${has ? '' : ' interim'}`}>
+          <div className="shot">
+            <img src={has ? founder.portrait : photos.snapback_fr} alt={has ? founder.portraitAlt : 'Carlos holding a fresh roll in its kraft box'} loading="lazy" />
+          </div>
+          <figcaption>{has ? 'Carlos Perez, chef since 2009' : 'Every roll, by hand. Carlos, chef since 2009.'}</figcaption>
+          <img src={photos.mascot} alt="" className="chef-mascot" />
+        </figure>
+        <div className="chef-text">
+          <p className="chef-kicker">Meet the founder</p>
+          <h2>The Chef Behind the Chaos</h2>
+          <p className="chef-lede">Hi, I'm Carlos Perez. Some people call me Chef, some call me Carlito, and some call me Perezoso. I'm a dad, a chef since 2009, and I learned to cook standing next to my grandmothers.</p>
+          <p>Here's a confession: I'm a savory chef at heart, not a natural baker. But I had this cinnamon roll idea stuck in my head for years. One day I finally bought the molds and the yeast and went for it. We sold out, and I haven't stopped since.</p>
+          <p>The name came from a family vote, and my family laughed at most of my other ideas. The Glazed is our OG, and the Confused is a new flavor every week.</p>
+          <p>What I really want is for you to take a bite and think, "This is worth what I went through to get it."</p>
+          <blockquote>"I wouldn't serve you anything I wouldn't serve my own mother." Quality over quantity, always.</blockquote>
+          <p>And a promise: every food photo you see here is a real roll, exactly what you'll get. We do use AI for things like banners and stickers, but never for the food.</p>
+          <p>Someday I'd love to have a little bakery of my own. Until then, thank you for being part of this with me. It means more than you know.</p>
+          <p className="chef-sign">Carlos</p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// The one loud section: Instagram follow on teal, with a paint splat you can make yourself (never near the order flow).
+function Follow() {
+  const ref = useRef<HTMLElement>(null)
+  const cv = useRef<HTMLCanvasElement>(null)
+  const reduce = useReducedMotion()
+  useEffect(() => {
+    const host = ref.current, c = cv.current
+    if (!host || !c || reduce) return
+    const ctx = c.getContext('2d')!
+    const colors = ['#7a3fc6', '#f6c21c', '#e4561c', '#2a1209']
+    let ci = 0, dots: { x: number; y: number; r: number; c: string; life: number }[] = [], drips: { x: number; y: number; len: number; max: number; w: number; c: string; life: number }[] = [], raf = 0, dpr = 1
+    const size = () => { dpr = Math.min(2, devicePixelRatio || 1); c.width = host.clientWidth * dpr; c.height = host.clientHeight * dpr }
+    size(); addEventListener('resize', size)
+    const draw = () => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, c.width, c.height)
+      dots = dots.filter((d) => (d.life -= 0.004) > 0); drips = drips.filter((d) => (d.life -= 0.004) > 0)
+      for (const d of dots) { ctx.globalAlpha = Math.min(1, d.life * 1.8); ctx.fillStyle = d.c; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 6.283); ctx.fill() }
+      for (const d of drips) { if (d.len < d.max) d.len += (d.max - d.len) * 0.05 + 0.3; ctx.globalAlpha = Math.min(1, d.life * 1.8); ctx.fillStyle = d.c; ctx.fillRect(d.x - d.w / 2, d.y, d.w, d.len); ctx.beginPath(); ctx.arc(d.x, d.y + d.len, d.w * 0.9, 0, 6.283); ctx.fill() }
+      ctx.globalAlpha = 1
+      raf = dots.length || drips.length ? requestAnimationFrame(draw) : 0
+    }
+    const splat = (e: PointerEvent) => {
+      if ((e.target as HTMLElement).closest('a, button, input, dl, h2')) return
+      const r = host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, col = colors[ci++ % colors.length]
+      dots.push({ x, y, r: 20 + Math.random() * 14, c: col, life: 1 })
+      for (let i = 0; i < 24; i++) { const a = Math.random() * 6.283, dd = 24 + Math.random() * 60; dots.push({ x: x + Math.cos(a) * dd, y: y + Math.sin(a) * dd, r: Math.random() * 6 + 2, c: col, life: 1 }) }
+      for (let i = 0; i < 3; i++) drips.push({ x: x - 14 + Math.random() * 28, y: y + 10, len: 0, max: 40 + Math.random() * 90, w: 4 + Math.random() * 4, c: col, life: 1 })
+      if (!raf) raf = requestAnimationFrame(draw)
+    }
+    host.addEventListener('pointerdown', splat)
+    return () => { host.removeEventListener('pointerdown', splat); removeEventListener('resize', size); cancelAnimationFrame(raf) }
+  }, [reduce])
+  return (
+    <section ref={ref} id="contact" className="follow">
+      <canvas ref={cv} aria-hidden="true" />
+      <div className="follow-inner">
+        <h2>New flavor every week.<br /><span>You hear it here first.</span></h2>
+        <div className="follow-cta">
+          <a href={ig} className="btn btn-ink" target="_blank" rel="noopener">Instagram @{contact.instagram}</a>
+          <a href={fb} className="btn btn-ink" target="_blank" rel="noopener">Facebook</a>
+        </div>
+        <dl className="contact">
+          <div><dt>Text to order</dt><dd><a href={`sms:${contact.tel}`}>{contact.phone}</a></dd></div>
+          <div><dt>Email</dt><dd><a href={`mailto:${contact.email}`}>{contact.email}</a></dd></div>
+          <div><dt>Pickup</dt><dd>Lee's Summit and Downtown KC, Missouri</dd></div>
+        </dl>
+      </div>
+      <img src={photos.logo} alt="Glazed & Confused KC sticker" className="follow-logo" />
+    </section>
+  )
+}
+
+const reasonLabel: Record<string, string> = { sold_out: 'Sold out', closed: 'Closed', cutoff: 'Order deadline passed', past: 'Done for this week', not_open: 'Not open yet' }
+
+function Order() {
+  const { avail, failed } = useAvailability()
+  const dayAvail = (id: string) => avail?.days.find((d) => d.id === id)
+  const usable = week.days.filter((d) => !avail || dayAvail(d.id)?.available)
+  const [dayId, setDayId] = useState<string>(week.days[week.days.length - 1]?.id ?? '')
+  const [stopId, setStopId] = useState('')
+  const [flavor, setFlavor] = useState(0)
+  const [og, setOg] = useState(0)
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [company, setCompany] = useState('')        // hidden spam trap
+  const [tried, setTried] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [serverErr, setServerErr] = useState<{ msg: string; field?: string } | null>(null)
+  const [done, setDone] = useState<Extract<Awaited<ReturnType<typeof sendOrder>>, { ok: true }> | null>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const idem = useRef(newKey())
+  const started = useRef(Date.now())
+
+  // If the chosen day sells out or closes, move to a day that is still open.
+  useEffect(() => {
+    if (avail && !dayAvail(dayId)?.available && usable.length) setDayId(usable[usable.length - 1].id)
+  }, [avail]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const day = week.days.find((d) => d.id === dayId) ?? week.days[0]
+  const da = day ? dayAvail(day.id) : undefined
+  const textStop = day?.stops.length === 1
+  const stop = textStop ? day.stops[0] : day?.stops.find((s) => s.id === stopId)
+  const flavorOff = !!da?.flavorSoldOut, ogOff = !!da?.ogSoldOut
+  const price = bestPrice(flavor, og)
+  const total = price.total
+  const count = flavor + og
+  const errs = {
+    rolls: count === 0 ? 'Add at least one roll.' : '',
+    day: !day || (avail && !da?.available) ? 'Pick a bake day that is still open.' : '',
+    stop: !stop ? 'Pick a pickup spot.' : '',
+    name: name.trim().length < 2 ? 'Add your name so Carlos knows who the order is for.' : '',
+    phone: !normalizePhone(phone) ? 'Add a valid 10-digit phone number so Carlos can text you.' : '',
+  }
+  const ok = Object.values(errs).every((e) => !e)
+  const deal = price.m12 || price.m6 ? `Mixed box price applied${price.m12 ? `, ${price.m12} mixed dozen` : ''}${price.m6 ? `, ${price.m6} mixed half dozen` : ''}.` : ''
+  const closed = !week.live || (avail && !avail.orderingOpen) || (avail && usable.length === 0)
+
+  const reset = () => { setDone(null); setFlavor(0); setOg(0); setTried(false); setServerErr(null); idem.current = newKey(); started.current = Date.now() }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setTried(true); setServerErr(null)
+    if (!ok || busy || !day || !stop) return
+    setBusy(true)
+    const summary = [`${flavor ? `${flavor} x ${week.name}` : ''}${flavor && og ? ', ' : ''}${og ? `${og} x The OG` : ''}`, `${count} rolls, $${total}${deal ? ` (${deal})` : ''}`, `Pickup: ${day.label}, ${stop.where} ${stop.when}`].join('\n')
+    const r = await sendOrder({ qtyFlavor: flavor, qtyOg: og, dayId: day.id, stopId: stop.id, name: name.trim(), phone, idemKey: idem.current, startedAt: started.current, company }, summary)
+    setBusy(false)
+    if (r.ok) setDone(r)
+    else setServerErr({ msg: r.error, field: r.field })
+  }
+
+  const Step = ({ label, sub, img, value, set, off, left }: { label: string; sub: string; img: string; value: number; set: (n: number) => void; off: boolean; left: number | null }) => (
+    <div className={`o-row${off ? ' o-off' : ''}`}>
+      <span className="o-img"><img src={img} alt="" /></span>
+      <div className="o-what"><b>{label}</b><span>{off ? `Sold out for ${day?.label}` : left != null ? `Only ${left} left. ${sub}` : sub}</span></div>
+      <div className="o-step">
+        <button type="button" aria-label={`One less ${label}`} disabled={value === 0} onClick={() => set(Math.max(0, value - 1))}>−</button>
+        <output aria-live="polite">{value}</output>
+        <button type="button" aria-label={`One more ${label}`} disabled={off || value >= maxPerItem} onClick={() => set(Math.min(maxPerItem, value + 1))}>+</button>
+      </div>
+    </div>
+  )
+
+  // Keep the confirmation on screen (the panel gets shorter after sending, especially on phones).
+  useEffect(() => {
+    if (!done || !panel.current) return
+    const top = panel.current.getBoundingClientRect().top + window.scrollY - 80
+    window.scrollTo({ top, behavior: 'instant' as ScrollBehavior })
+    panel.current.querySelector<HTMLElement>('.o-sent h3')?.focus()
+  }, [done])
+
+  // Zero out a roll that just sold out for the chosen day.
+  useEffect(() => { if (flavorOff) setFlavor(0); if (ogOff) setOg(0) }, [flavorOff, ogOff])
+
+  return (
+    <section id="order" className="order">
+      <div className="order-intro">
+        <h2>Order in under a minute.</h2>
+        <p>Pick your rolls and your stop, then send your order request. Carlos texts you to confirm it. Pay at pickup or by app.</p>
+        <div id="pickup" className="pickup">
+          <h3>Pickup</h3>
+          <ul>{week.live ? week.days.map((d) => <li key={d.id}><b>{d.label}</b><span>{d.note}</span></li>) : week.stops.map((s) => <li key={s.id}><b>{s.where}</b><span>{s.when}</span></li>)}</ul>
+          <p>Exact spot comes by text. Missouri pickup only, no shipping.</p>
+        </div>
+        <dl className="price-list">
+          <div><dt>Confused flavor</dt><dd>${prices.flavor.one} / ${prices.flavor.six} for 6 / ${prices.flavor.twelve} for 12</dd></div>
+          <div><dt>The OG</dt><dd>${prices.og.one} / ${prices.og.six} for 6 / ${prices.og.twelve} for 12</dd></div>
+          <div><dt>Mixed box, even split</dt><dd>3 + 3 for ${mixed.six} / 6 + 6 for ${mixed.twelve}</dd></div>
+        </dl>
+      </div>
+
+      <div className="order-panel" ref={panel}>
+        <img src={photos.mascot} alt="" className="order-mascot" />
+        {done ? (
+          <div className="o-sent" role="status">
+            <h3 tabIndex={-1}>Order request sent{done.orderNo ? `, #${done.orderNo}` : ''}.</h3>
+            <p>{done.rolls} roll{done.rolls === 1 ? '' : 's'}{done.total ? `, $${done.total}` : ''}. This is a request, not a confirmed order yet: Carlos will text you to confirm it.</p>
+            {done.duplicate && <p>We already had this order, so we didn't send it twice.</p>}
+            {done.fallback && <p>Our order system was busy, so this went to Carlos by email instead. If you don't hear back soon, text {contact.phone}.</p>}
+            {done.test && <p className="o-proto">Test order on the test site. Not a real order.</p>}
+            <button type="button" className="btn btn-ink" onClick={reset}>Start a new order</button>
+          </div>
+        ) : closed ? (
+          <div className="o-closed">
+            <h3>{week.live && avail && usable.length === 0 && avail.orderingOpen ? `Sold out for this week. Thank you!` : 'Ordering opens with the next drop.'}</h3>
+            <p>Big order or a birthday? Text Carlos anytime.</p>
+            <a className="btn btn-ink" href={`sms:${contact.tel}`}>Text {contact.phone}</a>
+          </div>
+        ) : (
+          <form noValidate onSubmit={submit}>
+            {isPreview && <p className="o-proto">Preview mode: orders here are marked TEST.</p>}
+            <Step label={week.name} sub={`$${prices.flavor.one}, 6 for $${prices.flavor.six}, 12 for $${prices.flavor.twelve}`} img={photos[week.photo + '_fr']} value={flavor} set={setFlavor} off={flavorOff} left={da?.flavorLeft ?? null} />
+            <Step label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={photos.og_fr} value={og} set={setOg} off={ogOff} left={null} />
+            <fieldset className="o-stops">
+              <legend>Which bake day?</legend>
+              {week.days.map((d) => {
+                const a = dayAvail(d.id)
+                const off = !!avail && !a?.available
+                return (
+                  <label key={d.id} className={`${dayId === d.id ? 'on' : ''}${off ? ' o-off' : ''}`}>
+                    <input type="radio" name="day" checked={dayId === d.id} disabled={off} onChange={() => { setDayId(d.id); setStopId('') }} />
+                    <b>{d.label}</b>
+                    <span>{off ? reasonLabel[a?.reason ?? ''] ?? 'Closed' : a?.left != null ? `Only ${a.left} left` : d.preorderOnly ? 'Pre-order only' : 'Pre-order or walk-up'}</span>
+                  </label>
+                )
+              })}
+            </fieldset>
+            {textStop ? (
+              <p className="o-note">Carlos texts you the pickup spot and time for {day?.label.split(',')[0]}.</p>
+            ) : (
+              <fieldset className="o-stops">
+                <legend>Pickup spot, {day?.label}</legend>
+                {day?.stops.map((s) => (
+                  <label key={s.id} className={stopId === s.id ? 'on' : ''}>
+                    <input type="radio" name="stop" checked={stopId === s.id} onChange={() => setStopId(s.id)} />
+                    <b>{s.where}</b><span>{s.when}</span>
+                  </label>
+                ))}
+                {tried && errs.stop && <span className="o-err">{errs.stop}</span>}
+              </fieldset>
+            )}
+            <div className="o-fields">
+              <label>Name
+                <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" maxLength={60} aria-invalid={tried && !!errs.name} aria-describedby="err-name" />
+                {tried && errs.name && <span className="o-err" id="err-name">{errs.name}</span>}
+              </label>
+              <label>Phone
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" inputMode="tel" placeholder="(816) 555-0123" aria-invalid={tried && !!errs.phone} aria-describedby="err-phone" />
+                {tried && errs.phone && <span className="o-err" id="err-phone">{errs.phone}</span>}
+              </label>
+              <label className="o-hp" aria-hidden="true">Company<input tabIndex={-1} autoComplete="off" value={company} onChange={(e) => setCompany(e.target.value)} /></label>
+            </div>
+            <div className="o-total" aria-live="polite">
+              <span>{count === 0 ? 'No rolls yet' : `${count} roll${count > 1 ? 's' : ''}`}</span>
+              <b>${total}</b>
+              {deal && <small>{deal}</small>}
+            </div>
+            {tried && errs.rolls && <p className="o-err">{errs.rolls}</p>}
+            {tried && errs.day && <p className="o-err">{errs.day}</p>}
+            {serverErr && <p className="o-err" role="alert">{serverErr.msg}</p>}
+            {failed && !avail && <p className="o-note">Live availability didn't load. You can still send your request.</p>}
+            <button type="submit" className="btn btn-orange o-send" disabled={busy}>
+              {busy ? 'Sending…' : count === 0 ? 'Send order request' : `Send order request, $${total}`}
+            </button>
+            <p className="o-fine">Sending this is a request. Your order is set once Carlos texts you to confirm. No card payment online.</p>
+          </form>
+        )}
+      </div>
+    </section>
+  )
+}
+
+
+function Footer() {
+  return (
+    <footer className="foot">
+      <div className="foot-top">
+        <p className="foot-word">Glazed &amp; Confused <i>KC</i></p>
+        <nav aria-label="Footer">
+          <a href="#week">This week</a><a href="#cast">Every flavor</a><a href="#chef">Our story</a><a href="#order">Order</a><a href={ig} target="_blank" rel="noopener">Instagram</a><a href={fb} target="_blank" rel="noopener">Facebook</a>
+        </nav>
+      </div>
+      <div className="foot-small">
+        <p>Small-batch cinnamon rolls made from scratch in Kansas City, Missouri. Pickup only. <a href={`sms:${contact.tel}`}>Text {contact.phone}</a> or <a href={`mailto:${contact.email}`}>email</a>.</p>
+        <p className="legal">This product was prepared in a home kitchen that is not subject to inspection by the Missouri Department of Health. Allergens: wheat, milk, eggs. Some flavors contain nuts or peanuts; check your label.</p>
+      </div>
+    </footer>
+  )
+}
+
+export default function App() {
+  const wide = useWide()
+  useEffect(() => { document.title = 'Glazed & Confused KC' }, [])
+  // In-page links (Order, This week, etc.). The browser's own smooth scroll can stop short on this page
+  // (the sticky hero scene confuses it), so we scroll ourselves and keep going until we arrive.
+  useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const go = (id: string) => {
+      const el = document.getElementById(id)
+      if (!el) return
+      const nav = (document.querySelector('.nav') as HTMLElement | null)?.offsetHeight ?? 0
+      const scene = el.closest('.scene') as HTMLElement | null
+      // "This week" on a computer lives inside the hero scene: jump to the end of the scene, where it's fully shown.
+      const target = () => scene
+        ? scene.getBoundingClientRect().top + window.scrollY + scene.offsetHeight - window.innerHeight + 2
+        : Math.max(0, el.getBoundingClientRect().top + window.scrollY - nav + 1)
+      window.scrollTo({ top: target(), behavior: reduce ? 'auto' : 'smooth' })
+      let last = -1, still = 0, tries = 0
+      const check = window.setInterval(() => {
+        const y = window.scrollY
+        still = Math.abs(y - last) < 1 ? still + 1 : 0
+        last = y
+        if (still >= 2) {
+          if (Math.abs(target() - y) > 4 && tries < 3) { tries++; window.scrollTo({ top: target(), behavior: tries > 1 ? 'auto' : 'smooth' }) }
+          else { window.clearInterval(check); (el.querySelector('h2, h3') as HTMLElement | null)?.setAttribute('tabindex', '-1') }
+        }
+      }, 80)
+      history.replaceState(null, '', `#${id}`)
+    }
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement).closest('a[href^="#"]') as HTMLAnchorElement | null
+      if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return
+      const id = a.getAttribute('href')!.slice(1)
+      if (!id) return
+      e.preventDefault()
+      if (id === 'top') { window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); return }
+      go(id)
+    }
+    document.addEventListener('click', onClick)
+    return () => document.removeEventListener('click', onClick)
+  }, [])
+  const [dock, setDock] = useState(false)
+  useEffect(() => {
+    const on = () => setDock(window.scrollY > window.innerHeight * 0.9)
+    on(); window.addEventListener('scroll', on, { passive: true })
+    return () => window.removeEventListener('scroll', on)
+  }, [])
+  return (
+    <div className="v5">
+      <Nav />
+      <main>
+        {wide ? <Scene /> : <MobileHero />}
+        <Cast />
+        <Order />
+        <Chef />
+        <Follow />
+      </main>
+      <Footer />
+      <a href="#order" className={`dock${dock ? ' show' : ''}`} aria-hidden={!dock} tabIndex={dock ? 0 : -1}>Order Your Rolls</a>
+    </div>
+  )
+}

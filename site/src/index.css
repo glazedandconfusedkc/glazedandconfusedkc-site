@@ -1,0 +1,4 @@
+/* fonts are loaded from fonts/ next to the page (see main.tsx) so the page can be shared publicly */
+*, *::before, *::after { box-sizing: border-box; }
+img { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
