@@ -41,8 +41,8 @@ Without `ADMIN_PASSWORD` and `SESSION_SECRET`, /admin stays locked. The order fo
 
 ## 6. Turn on order texts (prepaid, $3 pack) - needs your OK to buy
 1. textbelt.com > smallest pack: $3 for 50 credits.
-2. A credit is one PIECE of a text, not one text. Your full 8-line format is 160 to 215 characters, so about 2 credits
-   per order (about 25 orders per $3 pack). `SMS_STYLE = "short"` in wrangler.toml fits in 1 credit (about 50 orders).
+2. A credit is one PIECE of a text, not one text. The short text (Carlos's choice) is under 120 characters, so it should use
+   1 credit: about 50 orders per $3 pack. The full 8-line format would use about 2 (`SMS_STYLE = "full"` in wrangler.toml).
 3. Add the key as secret `TEXTBELT_KEY` (step 3). Never paste it in chat, code or GitHub.
 4. /admin shows the credits left after each text and warns under 15. Undelivered texts still use credits.
    Credits expire after a year with no use.
