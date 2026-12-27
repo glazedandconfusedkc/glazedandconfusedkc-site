@@ -179,10 +179,21 @@ function Scene() {
 // PHONES: the same story, stacked. Products are on screen right away; no scroll-jacking.
 function MobileHero() {
   const reduce = useReducedMotion()
+  // Scroll touches: photos drift and tilt, the sticker turns, this week's color wipes in. Nothing is pinned, and the
+  // text and Order button never move. The wipe is done before the panel's own button is on screen.
+  const hero = useRef<HTMLElement>(null), wk = useRef<HTMLElement>(null)
+  const { scrollYProgress: hp } = useScroll({ target: hero, offset: ['start start', 'end start'] })
+  const { scrollYProgress: wp } = useScroll({ target: wk, offset: ['start end', 'start 0.6'] })
+  const ftScroll = { y: useTransform(hp, [0, 0.7], [0, -8]), rotate: useTransform(hp, [0, 0.7], [0, -3]) }
+  const ogScroll = { y: useTransform(hp, [0, 0.7], [0, -30]), rotate: useTransform(hp, [0, 0.7], [0, 5]) }
+  const stickerTurn = useTransform(hp, [0, 0.7], [0, -40])
+  // Before any scrolling only a sliver of color shows (as wide as the side margin), so no words are ever cut in half at rest.
+  const { scrollY } = useScroll()
+  const wipe = useTransform([wp, scrollY], ([a, y]: number[]) => `inset(0 0 0 ${95 * (1 - Math.min(a, Math.max(0, y / 180)))}%)`)
   const rise = (d: number) => (reduce ? {} : { initial: { opacity: 0, y: 40 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1] as const, delay: d } })
   return (
     <>
-      <section id="top" className="m-hero">
+      <section ref={hero} id="top" className="m-hero">
         <h1 className="title">
           <motion.span className="tl" {...rise(0)}>Glazed <em>&amp;</em></motion.span>
           <motion.span className="tl" {...rise(0.08)}>Confused<i>KC</i></motion.span>
@@ -190,21 +201,21 @@ function MobileHero() {
         </h1>
         <div className="m-shots">
           <motion.div className="m-ft" {...rise(0.2)}>
-            <Shot src={photo(feature.photo)} alt={`${feature.name}, ${feature.aka}, in its kraft box`} />
+            <Shot src={photo(feature.photo)} alt={`${feature.name}, ${feature.aka}, in its kraft box`} style={reduce ? undefined : ftScroll} />
             <p><b>{feature.name}</b> {week.live ? `$${prices.flavor.one}, this week` : 'last week'}</p>
           </motion.div>
           <motion.div className="m-og" {...rise(0.3)}>
-            <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
+            <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" style={reduce ? undefined : ogScroll} />
             <p><b>The OG</b> ${prices.og.one}, always</p>
           </motion.div>
-          <motion.img src={photos.logo} alt="" className="m-slap" initial={reduce ? false : { scale: 1.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.7 }} />
+          <motion.img src={photos.logo} alt="" className="m-slap" style={reduce ? undefined : { rotate: stickerTurn }} initial={reduce ? false : { scale: 1.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.7 }} />
         </div>
         <p className="m-copy">Small-batch cinnamon rolls, new flavors, and a chef's standards in every bite.</p>
         <a href="#order" className="btn btn-orange m-cta">Order Your Rolls</a>
       </section>
-      <section id="week" className="m-week" style={{ '--fa': feature.accent, '--fi': feature.ink } as CSSProperties}>
+      <motion.section ref={wk} id="week" className="m-week" style={{ '--fa': feature.accent, '--fi': feature.ink, ...(reduce ? {} : { clipPath: wipe }) } as never}>
         <WeekInfo />
-      </section>
+      </motion.section>
     </>
   )
 }
