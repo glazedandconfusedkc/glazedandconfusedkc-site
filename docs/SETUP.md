@@ -4,7 +4,7 @@ Plain-English steps to go from "prepared" to "live." Nothing here costs money ex
 Do these in order. Claude can walk you through each one on a call-style chat.
 
 ## 0. What's already done
-- The V5.1 site plus the order server is on GitHub, branch `v5-ordering` (private repo). `main` and the live domain are untouched.
+- The V5.1 site plus the order server is on GitHub, branch `v5-ordering` (public repo: never put passwords or customer info in it). `main` and the live domain are untouched.
 - All tests pass locally (see TEST-PLAN.md). No real emails or texts were sent.
 
 ## 1. Test database: DONE by Claude (Dec 21, 2026)
@@ -13,10 +13,12 @@ Do these in order. Claude can walk you through each one on a call-style chat.
 ## 2. Put up the TEST site (free) - Cloudflare dashboard > Workers & Pages > Create application
 - Choose GitHub, repository `glazedandconfusedkc-site`.
 - Project name: `gc-site-test` (exactly)
+- Turn "Enable Preview builds" OFF.
+- The first build uses `main` and fails, which is expected: `main` is the old site and has no build files. Then go to Settings > Builds > Production branch, pick `v5-ordering`, Save. "Retry build" keeps using `main`, so the next push to `v5-ordering` is what starts the right build.
 - Production branch: `v5-ordering` ("production" here only means "the branch this TEST site follows")
 - Build command: `npm ci && npm --prefix site ci && npm run build`
 - Deploy command: `npx wrangler deploy --env test`
-- Result: `https://gc-site-test.<your-account>.workers.dev`. It does NOT touch glazedandconfusedkc.com.
+- Result: `https://gc-site-test.glazedandconfusedkc.workers.dev`. It does NOT touch glazedandconfusedkc.com.
 - If the deploy command says plain `npx wrangler deploy`, fix it. The `--env test` part matters.
 
 ## 3. Set the secrets (never in code) - `gc-site-test` > Settings > Variables and Secrets > Add, type "Secret"

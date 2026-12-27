@@ -25,10 +25,12 @@ database_name = "gc-orders"
 database_id = "local-only"
 migrations_dir = "migrations"
 
-# ---------- Test site: gc-site-test.<account>.workers.dev (does NOT touch the real domain) ----------
+# ---------- Test site: gc-site-test.glazedandconfusedkc.workers.dev (does NOT touch the real domain) ----------
 [env.test]
 name = "gc-site-test"
-vars = { ENVIRONMENT = "test", NOTIFY_MODE = "mock", SMS_STYLE = "short", NOTIFY_EMAIL_TO = "glazedandconfusedkc@gmail.com", NOTIFY_EMAIL_FROM = "orders@glazedandconfusedkc.com", SITE_URL = "https://gc-site-test.workers.dev" }
+vars = { ENVIRONMENT = "test", NOTIFY_MODE = "mock", SMS_STYLE = "short", NOTIFY_EMAIL_TO = "glazedandconfusedkc@gmail.com", NOTIFY_EMAIL_FROM = "orders@glazedandconfusedkc.com", SITE_URL = "https://gc-site-test.glazedandconfusedkc.workers.dev" }
+workers_dev = true      # the test address is on
+preview_urls = false    # no extra per-version addresses
 d1_databases = [{ binding = "DB", database_name = "gc-orders-test", database_id = "279b4a45-b167-41db-927c-18585211a7d9", migrations_dir = "migrations" }]
 triggers = { crons = ["*/5 * * * *"] }
 # Uncomment after Email Routing is approved and the Gmail is verified:
