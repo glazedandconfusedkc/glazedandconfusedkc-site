@@ -67,7 +67,7 @@ function OgInfo() {
     <div className="wk wk-og">
       <p className="wk-kicker">Always on the menu</p>
       <h2 className="wk-name">The OG</h2>
-      <p className="wk-aka">The one that started it. Soft from-scratch dough that rises overnight, cinnamon in every layer, and brown butter glaze over the top.</p>
+      <p className="wk-aka">The one that started it. Soft, from-scratch dough, left to rise overnight, rolled up with cinnamon and covered in toasty brown butter glaze.</p>
       <div className="wk-buy">
         <Price p={prices.og} />
         <a href="#order" className="btn btn-ink">Order The OG</a>
