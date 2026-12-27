@@ -178,11 +178,11 @@ function Scene() {
 }
 
 // PHONES: the same release scene as the computer version, built for a tall screen. The photos fly in, then one thumb-swipe
-// of scrolling brings this week's color across while the weekly flavor grows to take the stage and The OG parks up top.
+// of scrolling brings this week's color across: the weekly flavor grows, and The OG steps down beside it with its own name card.
 // The Order button never moves. Reduced motion and very short screens (a phone on its side) get the plain stacked layout.
 type Spot = { x: number; y: number; s: number }
 const rest: Spot = { x: 0, y: 0, s: 1 }
-const noMove = { dist: 0, panelTop: 0, titleY: 0, ft: rest, og: rest, card: 0 }
+const noMove = { dist: 0, panelTop: 0, titleY: 0, ft: rest, og: rest, card: 0, ogCard: 0 }
 const TITLE_END = 0.54
 
 function MobileHero() {
@@ -215,16 +215,17 @@ function MobileHero() {
       const f = at(ft.current!), o = at(og.current!), t = at(title.current!), W = st.offsetWidth, pad = t.x
       const slogan = title.current!.querySelector('.slogan') as HTMLElement
       const panelTop = 28 + slogan.offsetTop * TITLE_END
-      const floor = at(cta.current!).y - 44                       // the name card overlaps the bottom of the photo
-      const w = Math.min(W * 0.8, 460, (floor - panelTop - 22) / 1.25)
-      const oW = Math.min(W * 0.22, 130)
+      const top = panelTop + 22, floor = at(cta.current!).y - 18, room = floor - top
+      const w = Math.min(W * 0.68, 460, (room - 44) / 1.25)       // weekly flavor: top left
+      const oW = Math.min(W * 0.42, 300, (room * 0.6) / 1.25)     // The OG: bottom right, in front
       setGeo({
         dist: scene.current!.offsetHeight - st.offsetHeight,
         panelTop,
         titleY: 14 - t.y,
-        ft: { x: (W - w) / 2 - f.x, y: panelTop + 22 - f.y, s: w / f.w },
-        og: { x: W - pad - oW - o.x, y: 10 - o.y, s: oW / o.w },
-        card: panelTop + 22 + w * 1.25 - 52,
+        ft: { x: pad - f.x, y: top - f.y, s: w / f.w },
+        og: { x: W - pad - oW - o.x, y: floor - 14 - oW * 1.25 - o.y, s: oW / o.w },
+        card: top + w * 1.25 - 50,
+        ogCard: st.offsetHeight - floor,
       })
     }
     measure()
@@ -242,12 +243,13 @@ function MobileHero() {
   const move = (end: number, a: number, b: number, from = 0) => useTransform(() => from + (end - from) * part(a, b))
   const titleStyle = { y: move(geo.titleY, 0, 0.6), scale: move(TITLE_END, 0, 0.6, 1) }
   const ftStyle = { x: move(geo.ft.x, 0.05, 0.75), y: move(geo.ft.y, 0.05, 0.75), scale: move(geo.ft.s, 0.05, 0.75, 1), rotate: move(0, 0.05, 0.75, -3) }
-  const ogStyle = { x: move(geo.og.x, 0, 0.65), y: move(geo.og.y, 0, 0.65), scale: move(geo.og.s, 0, 0.65, 1), rotate: move(8, 0, 0.65, 4) }
+  const ogStyle = { x: move(geo.og.x, 0, 0.65), y: move(geo.og.y, 0, 0.65), scale: move(geo.og.s, 0, 0.65, 1), rotate: move(3, 0, 0.65, 4) }
   const fade = move(0, 0, 0.25, 1)
   const slap = { opacity: move(0, 0.08, 0.35, 1), rotate: move(-120, 0, 0.35) }
   const panelLeft = move(0, 0.05, 0.6, 101)
   const panelX = useTransform(panelLeft, (v) => `${v}%`)
-  const card = { opacity: move(1, 0.68, 0.86), y: move(0, 0.68, 0.86, 30) }
+  const card = { opacity: move(1, 0.62, 0.78), y: move(0, 0.62, 0.78, 30) }
+  const ogCard = { opacity: move(1, 0.74, 0.9), y: move(0, 0.74, 0.9, 30) }
 
   const line = (d: number) => (reduce ? {} : { initial: { y: '110%' }, animate: { y: 0 }, transition: { duration: 0.9, ease: [0.16, 1, 0.3, 1] as const, delay: d } })
   const fly = (x: string, rotate: number, d: number) => (reduce ? {} : {
@@ -284,9 +286,14 @@ function MobileHero() {
             </motion.div>
           </div>
           {pinned && (
-            <motion.div className="ft-tag m-card" style={{ ...card, top: geo.card }} aria-hidden="true">
-              <small>{week.live ? (week.note || 'This week only') : 'Last week'}</small><b>{feature.name}</b><span>{feature.aka}{week.live ? `, $${prices.flavor.one}` : ''}</span>
-            </motion.div>
+            <>
+              <motion.div className="ft-tag m-card" style={{ ...card, top: geo.card }} aria-hidden="true">
+                <small>{week.live ? (week.note || 'This week only') : 'Last week'}</small><b>{feature.name}</b>{week.live && <span>${prices.flavor.one} each</span>}
+              </motion.div>
+              <motion.div className="ft-tag m-card m-card-og" style={{ ...ogCard, bottom: geo.ogCard }} aria-hidden="true">
+                <small>Always on the menu</small><b>The OG</b><span>${prices.og.one} each</span>
+              </motion.div>
+            </>
           )}
           <motion.p className="m-copy" style={on({ opacity: fade })}>Small-batch cinnamon rolls, new flavors, and a chef's standards in every bite.</motion.p>
           <a ref={cta} href="#order" className="btn btn-orange m-cta">Order Your Rolls</a>
@@ -294,6 +301,16 @@ function MobileHero() {
       </section>
       <section id="week" className="m-week" style={{ '--fa': feature.accent, '--fi': feature.ink } as CSSProperties}>
         <WeekInfo />
+      </section>
+      <section className="m-always" aria-label="The OG">
+        <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
+        <div>
+          <p className="wk-kicker">Always on the menu</p>
+          <h2>The OG</h2>
+          <p>Brown butter glaze. The one that started it.</p>
+          <p className="m-always-price"><b>${prices.og.one}</b> each<br />${prices.og.six} for 6, ${prices.og.twelve} for 12</p>
+          <a href="#order" className="btn btn-ink">Order The OG</a>
+        </div>
       </section>
     </>
   )
