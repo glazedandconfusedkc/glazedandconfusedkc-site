@@ -113,3 +113,14 @@ input[type=range] { accent-color: var(--go); padding: 0; border: 0; background: 
 .radio { display: flex; gap: 10px; align-items: center; min-height: 44px; font-weight: 700; } .radio input { width: 22px; height: 22px; min-height: 0; accent-color: var(--go); }
 .login .field { margin: 14px 0 12px; }
 .alert-row form, .drop form { display: inline-flex; }
+
+/* The Google Voice box: floats over other windows, or sits at the bottom of the page. */
+.gv { padding: 14px; display: grid; gap: 10px; align-content: start; background: #fffaf2; }
+body.gv { margin: 0; min-height: 100vh; box-sizing: border-box; }
+.gv p { margin: 0; } .gv button { width: 100%; } .gv-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .gv-top button { width: auto; }
+.gv-num b { font-size: 20px; white-space: nowrap; user-select: all; }
+.gv-status { font-weight: 600; font-size: 15px; } .gv-status.bad { color: #8a1a0a; }
+.gv-msg { font-size: 14px; color: #6b5548; border-top: 1px solid #e6d8c3; padding-top: 10px; user-select: all; }
+.gv .did { opacity: .7; } .gv button:disabled { opacity: .45; }
+.gv-page { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 40; max-width: 420px; margin: 0 auto; border: 2px solid #2a1209; border-radius: 16px; box-shadow: 0 10px 40px rgba(42,18,9,.35); }
+.gv a.btn { text-align: center; } .gv a.off { opacity: .45; } .gv-copy { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; }

@@ -12,16 +12,63 @@ if (location.search.includes('flash=')) { const u = new URL(location.href); for 
 
 
 // ---------- Orders: Google Voice ----------
-// Google Voice can't be handed a message, so the text is copied first and Carlos pastes it.
-// Someone he has confirmed before: open their chat. Someone new: open a blank message, where the number has to be typed or pasted.
-const voiceUrl = (d) => `https://voice.google.com/u/0/messages?itemId=${'known' in d ? `t.%2B1${d.voice}` : 'draft'}`
-const openVoice = async (d) => {
-  let copied = true
-  try { await navigator.clipboard.writeText(d.text) } catch { copied = false }
-  // On an Android phone, ask the Google Voice app itself for a message to this number. If it can't, the website opens.
-  if (/Android/i.test(navigator.userAgent)) location.href = `intent:+1${d.voice}#Intent;scheme=smsto;action=android.intent.action.SENDTO;package=com.google.android.apps.googlevoice;S.sms_body=${encodeURIComponent(d.text)};S.browser_fallback_url=${encodeURIComponent(voiceUrl(d))};end`
-  else window.open(voiceUrl(d), 'gc-voice')
-  return copied
+// Google Voice can't be handed a number or a message, and a paste holds one thing at a time. Two ways around that:
+// Computer: a small box floats on top of Google Voice. 1 opens Voice with the number copied, 2 copies the message.
+// Phone: nothing can float over the Voice app, but the keyboard keeps the last few copies. The message is copied when the box
+// opens and the number when he leaves for Voice, so both are waiting on the keyboard's clipboard.
+// It always starts a blank message: typing a number Voice already knows opens that person's old chat by itself.
+const VOICE = 'https://voice.google.com/u/0/messages?itemId=draft'
+const pretty = (p) => `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}`
+const make = (doc, tag, props = {}, ...kids) => { const x = Object.assign(doc.createElement(tag), props); x.append(...kids); return x }
+const android = /Android/i.test(navigator.userAgent)
+let box = null
+const closeBox = () => { box?.close(); box = null }
+/** Opens the box. Must be called straight from a tap. Returns { ready, fail }: the steps stay locked until the order is saved. */
+const openBox = async (d, title) => {
+  closeBox()
+  let got = true
+  if (android) navigator.clipboard.writeText(d.text).catch(() => { got = false })
+  const mount = (doc, host) => {
+    const status = make(doc, 'p', { className: 'gv-status' })
+    status.setAttribute('role', 'status')
+    // Finishes before the tap does, so leaving for another app can't cut it off.
+    const copy = (text) => {
+      const t = make(doc, 'textarea', { value: text, className: 'gv-copy', readOnly: true }); doc.body.append(t); t.select()
+      let ok = false; try { ok = doc.execCommand('copy') } catch { /* not allowed */ }
+      t.remove()
+      if (!ok) status.textContent = 'Couldn\'t copy. Press and hold it below to copy it yourself.'
+      return ok
+    }
+    // A real link, not a script: phones only open another app straight from a tap.
+    const one = make(doc, 'a', { className: 'btn go', href: VOICE, target: '_blank', rel: 'noopener' }, '1. Copy number + open Google Voice'), two = make(doc, 'button', { type: 'button' }, android ? 'Copy message again' : '2. Copy message')
+    one.onclick = (e) => {
+      if (one.classList.contains('off')) { e.preventDefault(); return }
+      if (copy(d.voice)) status.textContent = android ? 'Number copied after the message. Paste the number first, then get the message from the clipboard button on your keyboard.' : 'Number copied. Paste it next to "To" and press Enter. Then tap 2.'
+      one.classList.add('did')
+    }
+    two.onclick = () => { if (copy(d.text)) { status.textContent = 'Message copied. Paste it, check it, send it.'; two.classList.add('did') } }
+    const lock = (on) => { one.classList.toggle('off', on); one.setAttribute('aria-disabled', on); two.disabled = on }
+    lock(true)
+    const done = make(doc, 'button', { type: 'button', className: 'alt small', onclick: closeBox }, 'Close')
+    host.append(make(doc, 'div', { className: 'gv-top' }, make(doc, 'b', {}, title), done), make(doc, 'p', { className: 'gv-num' }, `${d.who}: `, make(doc, 'b', {}, pretty(d.voice))), one, two, status, make(doc, 'p', { className: 'gv-msg' }, d.text))
+    status.textContent = 'Saving…'
+    return {
+      ready: () => { lock(false); status.textContent = !android ? 'Ready. Start with 1.' : got ? 'Message copied. Tap 1 to copy the number too and open Google Voice.' : 'Tap "Copy message again" first, then 1.' },
+      fail: (msg) => { status.textContent = msg; status.classList.add('bad') },
+    }
+  }
+  if (window.documentPictureInPicture) {
+    try {
+      const w = await documentPictureInPicture.requestWindow({ width: 360, height: 400 })
+      const css = make(w.document, 'link', { rel: 'stylesheet', href: document.querySelector('link[rel=stylesheet]').href })
+      w.document.head.append(css); w.document.title = title; w.document.body.className = 'gv'
+      box = { close: () => w.close() }
+      return mount(w.document, w.document.body)
+    } catch { /* no floating box: use the page */ }
+  }
+  const el = make(document, 'div', { className: 'gv gv-page' })
+  document.body.append(el); box = { close: () => el.remove() }
+  return mount(document, el)
 }
 const flash = (text, bad) => {
   document.querySelector('main > .flash')?.remove()
@@ -30,7 +77,7 @@ const flash = (text, bad) => {
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-open-voice]')
-  if (b) flash(await openVoice(b.dataset) ? 'Confirm text copied. Paste it in Google Voice.' : 'Google Voice is open, but the text didn\'t copy. Use "Copy confirm text".')
+  if (b) (await openBox(b.dataset, 'Text the customer')).ready()
 })
 // Save a form in the background. keepalive: it still goes through if the phone switches to another app.
 const save = async (f) => {
@@ -40,17 +87,24 @@ const save = async (f) => {
     return await r.json()
   } catch { return { ok: false, msg: 'NOT saved: no connection. Try again before you send the text.' } }
 }
-// Confirm (or a cancel he said yes to): save, copy and open Google Voice from one tap.
+// Show the saved result without leaving the page: leaving would close the floating box. A half-typed walk-up sale stays as it was.
+const refresh = async (to) => {
+  const u = new URL(to, location.href), r = await fetch(u), next = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('main')
+  if (!r.ok || !next?.querySelector('.order, .flash')) throw new Error('no page')
+  const walkNow = document.querySelector('main .walk'), walkNew = next.querySelector('.walk')
+  if (walkNow && walkNew) walkNew.replaceWith(walkNow)
+  document.querySelector('main').replaceChildren(...next.childNodes)
+}
+// Confirm (or a cancel he said yes to): one tap saves it and opens the box with the number and the text.
 document.addEventListener('submit', async (e) => {
   const f = e.target
   if (!f.matches('.o-acts form[data-voice]')) return
   e.preventDefault()
   const btn = f.querySelector('button'); btn.disabled = true
-  const saving = save(f), copied = await openVoice(f.dataset), r = await saving
-  if (!r.ok) { btn.disabled = false; flash(r.msg, true); return }
-  const u = new URL(r.to, location.href)
-  u.searchParams.set('flash', `${r.msg} ${copied ? 'Text copied: paste it in Google Voice.' : 'The text didn\'t copy, use "Copy confirm text".'}${'known' in f.dataset ? '' : ' New number? Use "Copy number" first.'}`)
-  location.replace(u)
+  const saving = save(f), b = await openBox(f.dataset, f.elements.status.value === 'canceled' ? 'Text: order canceled' : 'Text: order confirmed'), r = await saving
+  if (!r.ok) { btn.disabled = false; b.fail(r.msg); flash(r.msg, true); return }
+  b.ready()
+  try { await refresh(r.to) } catch { flash(`${r.msg} Reload the page to see it.`) }
 })
 // "Are you sure?" has a way out.
 document.addEventListener('click', (e) => { const k = e.target.closest('[data-keep]'); if (k) k.closest('details').open = false })

@@ -80,7 +80,7 @@ type Row = {
   id: number; order_no: string; created_at: number; bake_date: string; bake_day_label: string; stop_where: string; stop_when: string
   name: string; phone: string; qty_flavor: number; qty_og: number; rolls: number; total: number; price_note: string | null
   status: string; paid: number; admin_note: string | null; email_status: string; sms_status: string; test: number; flavor_name: string; source: string; drop_id: number | null
-  customer_note: string | null; extra_icing: number; known?: number
+  customer_note: string | null; extra_icing: number
 }
 const items = (o: { qty_flavor: number; qty_og: number; flavor_name: string }) => [o.qty_flavor ? `${o.qty_flavor} ${o.flavor_name}` : '', o.qty_og ? `${o.qty_og} OG` : ''].filter(Boolean).join(' + ')
 
@@ -116,7 +116,7 @@ ${(['email', 'sms'] as const).filter((ch) => a[`${ch}_bad`]).map((ch) => `<div c
 async function ordersPage(env: Env, url: URL, flash: string) {
   const p = await pick(env, url), { shown } = p
   const st = await statesFor(env, p.cur), back = `/admin${shown && shown.id !== p.cur?.id ? `?drop=${shown.id}` : ''}`
-  const all = shown ? (await env.DB.prepare(`SELECT *, EXISTS (SELECT 1 FROM orders b WHERE b.phone = orders.phone AND b.phone != '' AND b.status IN ('confirmed', 'completed')) AS known FROM orders WHERE drop_id = ? ORDER BY week_key, stop_when, created_at`).bind(shown.id).all<Row>()).results ?? [] : []
+  const all = shown ? (await env.DB.prepare(`SELECT * FROM orders WHERE drop_id = ? ORDER BY week_key, stop_when, created_at`).bind(shown.id).all<Row>()).results ?? [] : []
   const showCanceled = url.searchParams.get('all') === '1', rows = all.filter((r) => showCanceled || r.status !== 'canceled'), canceled = all.filter((r) => r.status === 'canceled').length
   const open = (await env.DB.prepare("SELECT drop_id AS id, COUNT(*) AS n FROM orders WHERE status IN ('pending', 'confirmed') AND drop_id != ? GROUP BY drop_id").bind(shown?.id ?? 0).all<{ id: number; n: number }>()).results ?? []
   const sst = shown?.id === p.cur?.id ? st : await statesFor(env, shown)
@@ -162,8 +162,7 @@ function orderCard(r: Row, back: string, live: boolean) {
   const first = r.name.split(' ')[0], spot = r.stop_where === 'Pickup spot by text' ? `Pickup is ${r.bake_day_label}. I'll text you the spot and time.` : `Pickup is ${r.bake_day_label}, ${r.stop_where} ${r.stop_when}.`
   const iced = !r.extra_icing ? '' : r.rolls === 1 ? ' + extra icing' : r.extra_icing === r.rolls ? ` + extra icing on all ${r.rolls} rolls` : ` + extra icing on ${r.extra_icing} roll${r.extra_icing === 1 ? '' : 's'}`
   const msg = `Hi ${first}! It's Carlos with Glazed & Confused. Your order #${r.order_no} is confirmed: ${items(r)}${iced}, $${r.total}. ${spot} Thank you!`.replace('..', '.')
-  // "known" = you confirmed an order from this number before, so Google Voice already has a chat to open.
-  const voice = (text: string) => `data-voice="${esc(r.phone)}" data-text="${esc(text)}"${r.known ? ' data-known' : ''}`
+  const voice = (text: string) => `data-voice="${esc(r.phone)}" data-who="${esc(`${r.name}, #${r.order_no}`)}" data-text="${esc(text)}"`
   const bye = `Hi ${first}, it's Carlos with Glazed & Confused. Your order #${r.order_no} (${items(r)}, ${r.bake_day_label}) is canceled${r.paid ? `, and I'll get your $${r.total} back to you` : ''}. Hope to catch you on the next bake!`
   const go = (status: string, label: string, cls: string, attrs = '') => tap(r.id, back, { status }, label, cls, attrs)
   // Cancel asks first. An open order also gets a text; a picked-up one is just a fix to the books.
