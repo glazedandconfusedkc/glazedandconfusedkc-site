@@ -354,12 +354,12 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .hero-copy .what { font-size: 18px; color: var(--ink); margin-bottom: 6px; text-wrap: wrap; }
 @media (max-height: 680px) { .hero-copy .hero-ctas { margin-top: 16px; } }
 /* Phones: the food fills the space that used to sit empty. What's left over is shared evenly instead of piling up in two big gaps. */
-.m-stage { --fw: min(50vw, 400px, (100svh - var(--navh) - 450px) / 1.25); justify-content: space-between; }
+.m-stage { --fw: min(47vw, 400px, (100svh - var(--navh) - 450px) / 1.25); justify-content: space-between; }
 .m-stage .what { font-size: 17px; line-height: 1.35; margin-top: 8px; }
 .m-shots { margin: 12px 0; } .m-ft, .m-og { flex: none; } .m-og { width: calc(var(--fw) * .74); }
 .m-cta { margin-top: 12px; }
 /* Phone browsers with their bars showing: bigger rolls win over the second sentence. */
-@media (max-height: 730px) { .m-stage { --fw: min(50vw, 400px, (100svh - var(--navh) - 372px) / 1.25); } .m-scene:not(.m-still) .m-copy { display: none; } }
+@media (max-height: 730px) { .m-stage { --fw: min(47vw, 400px, (100svh - var(--navh) - 372px) / 1.25); } .m-scene:not(.m-still) .m-copy { display: none; } }
 @media (max-height: 610px) { .m-stage { --fw: min(48vw, (100svh - var(--navh) - 350px) / 1.25); } .m-stage .what { font-size: 16px; } }
 .m-still .m-stage { --fw: min(48vw, 400px); }
 @media (min-width: 600px) { .m-stage { --fw: min(50vw, 400px, (100svh - var(--navh) - 545px) / 1.25); } }
