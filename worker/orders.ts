@@ -150,7 +150,7 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
   if (qo > 0 && ds.ogSoldOut) return fail(`The OG is sold out for ${ds.day.label}.`, 409, { reason: 'og_sold_out' })
   if (ds.flavorRemaining != null && qf > ds.flavorRemaining) return fail(`Only ${ds.flavorRemaining} ${week.flavor.name} left for ${ds.day.label}.`, 409, { reason: 'flavor_limit', left: ds.flavorRemaining })
   if (ds.ogRemaining != null && qo > ds.ogRemaining) return fail(`Only ${ds.ogRemaining} of The OG left for ${ds.day.label}.`, 409, { reason: 'og_limit', left: ds.ogRemaining })
-  if (ds.remaining != null && rolls > ds.remaining) return fail(`Only ${ds.remaining} rolls left for ${ds.day.label}.`, 409, { reason: 'limit', left: ds.remaining })
+  if (ds.remaining != null && rolls > ds.remaining) return fail(`Only ${ds.remaining} ${ds.remaining === 1 ? 'roll' : 'rolls'} left for ${ds.day.label}.`, 409, { reason: 'limit', left: ds.remaining })
 
   // The customer must pay exactly what they saw.
   const due = bestPrice(qf, qo, week.prices).total
