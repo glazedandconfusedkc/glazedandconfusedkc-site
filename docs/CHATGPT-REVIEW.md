@@ -21,3 +21,11 @@ Check:
 Don't ask for the /admin password. Carlos tests that part himself, and can send you screenshots.
 
 For each problem give: what you did, what happened, what you expected, phone or desktop, and Must fix / Should fix / Nice to have.
+
+---
+
+# Design critique brief (separate from the checks above)
+
+Attach the PDF of the whole site (computer and phone screens). Carlos wants an honest design opinion here, so redesign ideas are welcome.
+Roles: website critic, senior graphic designer, first-time customer on a phone.
+Ask for: first impression, brand and graphic design, layout on computer and phone, the opening animation, food photos, wording, path to ordering, trust. Scores out of 10, top 5 fixes in order, and what to leave alone.
