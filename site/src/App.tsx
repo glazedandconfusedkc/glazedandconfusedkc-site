@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react'
 import './v5.css'
 import { photos } from './photos'
@@ -22,17 +22,18 @@ const extra = week.live ? week.allergens.slice(4).join(', ').toLowerCase() : '' 
 const ig = contact.instagramUrl
 const fb = contact.facebookUrl
 
-function useWide() {
-  const q = '(min-width: 960px)'
-  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
+function useMedia(q: string) {
+  const [yes, setYes] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
   useEffect(() => {
     const m = window.matchMedia(q)
-    const on = () => setWide(m.matches)
+    const on = () => setYes(m.matches)
+    on()
     m.addEventListener('change', on)
     return () => m.removeEventListener('change', on)
-  }, [])
-  return wide
+  }, [q])
+  return yes
 }
+const useWide = () => useMedia('(min-width: 960px)')
 
 function Nav() {
   const [open, setOpen] = useState(false)
@@ -176,46 +177,124 @@ function Scene() {
   )
 }
 
-// PHONES: the same story, stacked. Products are on screen right away; no scroll-jacking.
+// PHONES: the same release scene as the computer version, built for a tall screen. The photos fly in, then one thumb-swipe
+// of scrolling brings this week's color across while the weekly flavor grows to take the stage and The OG parks up top.
+// The Order button never moves. Reduced motion and very short screens (a phone on its side) get the plain stacked layout.
+type Spot = { x: number; y: number; s: number }
+const rest: Spot = { x: 0, y: 0, s: 1 }
+const noMove = { dist: 0, panelTop: 0, titleY: 0, ft: rest, og: rest, card: 0 }
+const TITLE_END = 0.54
+
 function MobileHero() {
   const reduce = useReducedMotion()
-  // Scroll touches: photos drift and tilt, the sticker turns, this week's color wipes in. Nothing is pinned, and the
-  // text and Order button never move. The wipe is done before the panel's own button is on screen.
-  const hero = useRef<HTMLElement>(null), wk = useRef<HTMLElement>(null)
-  const { scrollYProgress: hp } = useScroll({ target: hero, offset: ['start start', 'end start'] })
-  const { scrollYProgress: wp } = useScroll({ target: wk, offset: ['start end', 'start 0.6'] })
-  const ftScroll = { y: useTransform(hp, [0, 0.7], [0, -8]), rotate: useTransform(hp, [0, 0.7], [0, -3]) }
-  const ogScroll = { y: useTransform(hp, [0, 0.7], [0, -30]), rotate: useTransform(hp, [0, 0.7], [0, 5]) }
-  const stickerTurn = useTransform(hp, [0, 0.7], [0, -40])
-  // Before any scrolling only a sliver of color shows (as wide as the side margin), so no words are ever cut in half at rest.
+  const pinned = useMedia('(min-height: 520px)') && !reduce
+  const scene = useRef<HTMLElement>(null), stage = useRef<HTMLDivElement>(null), title = useRef<HTMLHeadingElement>(null)
+  const ft = useRef<HTMLDivElement>(null), og = useRef<HTMLDivElement>(null), cta = useRef<HTMLAnchorElement>(null)
+
+  // Hold the photo entrance until the photos are really there (1.2 seconds at most), so it is never missed on a slow signal.
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let on = true
+    const imgs = [...(stage.current?.querySelectorAll('img') ?? [])]
+    const loaded = Promise.all(imgs.map((i) => i.decode().catch(() => undefined)))
+    void Promise.race([loaded, new Promise((r) => setTimeout(r, 1200))]).then(() => { if (on) setReady(true) })
+    return () => { on = false }
+  }, [])
+
+  // Where everything ends up, worked out from where it really sits on this phone. offset* ignores transforms, so it is safe mid-scroll.
+  const [geo, setGeo] = useState(noMove)
+  useLayoutEffect(() => {
+    const st = stage.current
+    if (!st || !pinned) { setGeo(noMove); return }
+    const measure = () => {
+      const at = (el: HTMLElement) => {
+        let x = 0, y = 0
+        for (let e: HTMLElement | null = el; e && e !== st; e = e.offsetParent as HTMLElement | null) { x += e.offsetLeft; y += e.offsetTop }
+        return { x, y, w: el.offsetWidth }
+      }
+      const f = at(ft.current!), o = at(og.current!), t = at(title.current!), W = st.offsetWidth, pad = t.x
+      const slogan = title.current!.querySelector('.slogan') as HTMLElement
+      const panelTop = 28 + slogan.offsetTop * TITLE_END
+      const floor = at(cta.current!).y - 44                       // the name card overlaps the bottom of the photo
+      const w = Math.min(W * 0.8, 460, (floor - panelTop - 22) / 1.25)
+      const oW = Math.min(W * 0.22, 130)
+      setGeo({
+        dist: scene.current!.offsetHeight - st.offsetHeight,
+        panelTop,
+        titleY: 14 - t.y,
+        ft: { x: (W - w) / 2 - f.x, y: panelTop + 22 - f.y, s: w / f.w },
+        og: { x: W - pad - oW - o.x, y: 10 - o.y, s: oW / o.w },
+        card: panelTop + 22 + w * 1.25 - 52,
+      })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(st); ro.observe(title.current!)
+    void document.fonts?.ready.then(measure)
+    return () => ro.disconnect()
+  }, [pinned])
+
   const { scrollY } = useScroll()
-  const wipe = useTransform([wp, scrollY], ([a, y]: number[]) => `inset(0 0 0 ${95 * (1 - Math.min(a, Math.max(0, y / 180)))}%)`)
-  const rise = (d: number) => (reduce ? {} : { initial: { opacity: 0, y: 40 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1] as const, delay: d } })
+  const raw = useTransform(() => (geo.dist ? Math.min(1, Math.max(0, scrollY.get() / geo.dist)) : 0))
+  const p = useSpring(raw, { stiffness: 260, damping: 34, mass: 0.4 })
+  // How far along a move is, eased, between two points of the scroll.
+  const part = (a: number, b: number) => { const v = Math.min(1, Math.max(0, (p.get() - a) / (b - a))); return v * v * (3 - 2 * v) }
+  const move = (end: number, a: number, b: number, from = 0) => useTransform(() => from + (end - from) * part(a, b))
+  const titleStyle = { y: move(geo.titleY, 0, 0.6), scale: move(TITLE_END, 0, 0.6, 1) }
+  const ftStyle = { x: move(geo.ft.x, 0.05, 0.75), y: move(geo.ft.y, 0.05, 0.75), scale: move(geo.ft.s, 0.05, 0.75, 1), rotate: move(0, 0.05, 0.75, -3) }
+  const ogStyle = { x: move(geo.og.x, 0, 0.65), y: move(geo.og.y, 0, 0.65), scale: move(geo.og.s, 0, 0.65, 1), rotate: move(8, 0, 0.65, 4) }
+  const fade = move(0, 0, 0.25, 1)
+  const slap = { opacity: move(0, 0.08, 0.35, 1), rotate: move(-120, 0, 0.35) }
+  const panelLeft = move(0, 0.05, 0.6, 101)
+  const panelX = useTransform(panelLeft, (v) => `${v}%`)
+  const card = { opacity: move(1, 0.68, 0.86), y: move(0, 0.68, 0.86, 30) }
+
+  const line = (d: number) => (reduce ? {} : { initial: { y: '110%' }, animate: { y: 0 }, transition: { duration: 0.9, ease: [0.16, 1, 0.3, 1] as const, delay: d } })
+  const fly = (x: string, rotate: number, d: number) => (reduce ? {} : {
+    initial: { x, y: 60, rotate, opacity: 0 }, animate: ready ? { x: 0, y: 0, rotate: 0, opacity: 1 } : undefined,
+    transition: { type: 'spring' as const, stiffness: 90, damping: 13, delay: d, opacity: { duration: 0.2, delay: d } },
+  })
+  const on = <T,>(s: T) => (pinned ? s : undefined)
+
   return (
     <>
-      <section ref={hero} id="top" className="m-hero">
-        <h1 className="title">
-          <motion.span className="tl" {...rise(0)}>Glazed <em>&amp;</em></motion.span>
-          <motion.span className="tl" {...rise(0.08)}>Confused<i>KC</i></motion.span>
-          <motion.span className="slogan" {...rise(0.16)}>Good Things Rise.</motion.span>
-        </h1>
-        <div className="m-shots">
-          <motion.div className="m-ft" {...rise(0.2)}>
-            <Shot src={photo(feature.photo)} alt={`${feature.name}, ${feature.aka}, in its kraft box`} style={reduce ? undefined : ftScroll} />
-            <p><b>{feature.name}</b> {week.live ? `$${prices.flavor.one}, this week` : 'last week'}</p>
-          </motion.div>
-          <motion.div className="m-og" {...rise(0.3)}>
-            <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" style={reduce ? undefined : ogScroll} />
-            <p><b>The OG</b> ${prices.og.one}, always</p>
-          </motion.div>
-          <motion.img src={photos.logo} alt="" className="m-slap" style={reduce ? undefined : { rotate: stickerTurn }} initial={reduce ? false : { scale: 1.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.7 }} />
+      <section ref={scene} id="top" className={`m-scene${pinned ? '' : ' m-still'}`} style={{ '--fa': feature.accent, '--fi': feature.ink } as CSSProperties}>
+        <div ref={stage} className="m-stage">
+          {pinned && <motion.div className="m-panel" style={{ x: panelX, top: geo.panelTop }} aria-hidden="true" />}
+          <motion.h1 ref={title} className="title" style={on(titleStyle)}>
+            <span className="tl"><motion.span {...line(0)}>Glazed <em>&amp;</em></motion.span></span>
+            <span className="tl"><motion.span {...line(0.1)}>Confused<i>KC</i></motion.span></span>
+            <motion.span className="slogan" style={on({ opacity: fade })}><motion.span {...line(0.22)}>Good Things Rise.</motion.span></motion.span>
+          </motion.h1>
+          <div className="m-shots">
+            <motion.div ref={og} className="m-og" style={on(ogStyle)}>
+              <motion.div {...fly('110vw', 40, 0.3)}>
+                <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
+                <motion.p style={on({ opacity: fade })}><b>The OG</b> ${prices.og.one}, always</motion.p>
+              </motion.div>
+            </motion.div>
+            <motion.div ref={ft} className="m-ft" style={on(ftStyle)}>
+              <motion.div {...fly('-110vw', -40, 0.1)}>
+                <Shot src={photo(feature.photo)} alt={`${feature.name}, ${feature.aka}, in its kraft box`} />
+                <motion.p style={on({ opacity: fade })}><b>{feature.name}</b> {week.live ? `$${prices.flavor.one}, this week` : 'last week'}</motion.p>
+              </motion.div>
+            </motion.div>
+            <motion.div className="m-slap" style={on(slap)}>
+              <motion.img src={photos.logo} alt="" {...(reduce ? {} : { initial: { scale: 2.8, rotate: 60, opacity: 0 }, animate: ready ? { scale: 1, rotate: 0, opacity: 1 } : undefined, transition: { type: 'spring' as const, stiffness: 380, damping: 15, delay: 0.95 } })} />
+            </motion.div>
+          </div>
+          {pinned && (
+            <motion.div className="ft-tag m-card" style={{ ...card, top: geo.card }} aria-hidden="true">
+              <small>{week.live ? (week.note || 'This week only') : 'Last week'}</small><b>{feature.name}</b><span>{feature.aka}{week.live ? `, $${prices.flavor.one}` : ''}</span>
+            </motion.div>
+          )}
+          <motion.p className="m-copy" style={on({ opacity: fade })}>Small-batch cinnamon rolls, new flavors, and a chef's standards in every bite.</motion.p>
+          <a ref={cta} href="#order" className="btn btn-orange m-cta">Order Your Rolls</a>
         </div>
-        <p className="m-copy">Small-batch cinnamon rolls, new flavors, and a chef's standards in every bite.</p>
-        <a href="#order" className="btn btn-orange m-cta">Order Your Rolls</a>
       </section>
-      <motion.section ref={wk} id="week" className="m-week" style={{ '--fa': feature.accent, '--fi': feature.ink, ...(reduce ? {} : { clipPath: wipe }) } as never}>
+      <section id="week" className="m-week" style={{ '--fa': feature.accent, '--fi': feature.ink } as CSSProperties}>
         <WeekInfo />
-      </motion.section>
+      </section>
     </>
   )
 }
@@ -652,11 +731,12 @@ export default function App() {
   }, [])
   const [dock, setDock] = useState(false)
   useEffect(() => {
-    // Hide the bar while the order form is on screen, so it never covers the real Send button.
+    // Hide the bar while the order form is on screen, so it never covers the real Send button, and while the opening's own button is.
     const on = () => {
       const r = document.getElementById('order')?.getBoundingClientRect()
       const ordering = !!r && r.top < window.innerHeight * 0.8 && r.bottom > 80
-      setDock(window.scrollY > window.innerHeight * 0.9 && !ordering)
+      const hero = document.querySelector('.m-cta')?.getBoundingClientRect()   // phones: the opening has its own Order button
+      setDock(window.scrollY > window.innerHeight * 0.9 && !ordering && !(hero && hero.bottom > 0))
     }
     on(); window.addEventListener('scroll', on, { passive: true })
     return () => window.removeEventListener('scroll', on)
