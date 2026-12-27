@@ -10,7 +10,7 @@ export const photos: Record<string,string> = {
   "elvis_fr": "/img/elvis_fr.webp",
   "milkrun_fr": "/img/milkrun_fr.webp",
   "mugshot_fr": "/img/mugshot_fr.webp",
-  "og_fr": "/img/og_fr.webp",
+  "og_fr": "/img/og_side_fr.webp", // Dec 19 bake. The earlier photo is still at /img/og_fr.webp: put that path back to switch.
   "pbj_fr": "/img/pbj_fr.webp",
   "pecan_fr": "/img/pecan_fr.webp",
   "pumpkin_fr": "/img/pumpkin_fr.webp",

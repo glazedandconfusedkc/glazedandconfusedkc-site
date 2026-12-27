@@ -99,7 +99,7 @@ function photoBox(key, fallback, name) {
   show(); return box
 }
 const photoStep = () => step(2, 'photo', 'Photo', h('p', { class: 'muted' }, 'A real photo of your roll. No faces, kids, work logos or home address in the picture.'), photoBox('photo', '', D.name || 'Weekly flavor'),
-  h('details', {}, h('summary', {}, 'Change The OG photo (optional)'), h('p', { class: 'muted' }, 'It stays until you change it again.'), photoBox('ogPhoto', '/img/og_fr.webp', 'The OG')))
+  h('details', {}, h('summary', {}, 'Change The OG photo (optional)'), h('p', { class: 'muted' }, 'It stays until you change it again.'), photoBox('ogPhoto', '/img/og_side_fr.webp', 'The OG')))
 
 // ---------- 3. Color ----------
 const sw = h('div', { class: 'swatches' })
