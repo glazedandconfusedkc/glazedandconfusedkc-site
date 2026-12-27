@@ -378,6 +378,19 @@ function Follow() {
 
 const reasonLabel: Record<string, string> = { sold_out: 'Sold out', closed: 'Closed', cutoff: 'Order deadline passed', past: 'Done for this week', not_open: 'Not open yet' }
 
+// Lives outside Order on purpose: defined inside, React rebuilt the buttons on every tap, which dropped keyboard focus.
+const Step = ({ label, sub, img, value, set, off, left, dayLabel }: { label: string; sub: string; img: string; value: number; set: (n: number) => void; off: boolean; left: number | null; dayLabel?: string }) => (
+  <div className={`o-row${off ? ' o-off' : ''}`}>
+    <span className="o-img"><img src={img} alt="" /></span>
+    <div className="o-what"><b>{label}</b><span>{off ? `Sold out for ${dayLabel}` : left != null ? `Only ${left} left. ${sub}` : sub}</span></div>
+    <div className="o-step">
+      <button type="button" aria-label={`One less ${label}`} disabled={value === 0} onClick={() => set(Math.max(0, value - 1))}>−</button>
+      <output aria-live="polite">{value}</output>
+      <button type="button" aria-label={`One more ${label}`} disabled={off || value >= (left ?? maxPerItem)} onClick={() => set(Math.min(maxPerItem, value + 1))}>+</button>
+    </div>
+  </div>
+)
+
 function Order() {
   const { avail, failed } = useAvailability()
   const dayAvail = (id: string) => avail?.days.find((d) => d.id === id)
@@ -442,18 +455,6 @@ function Order() {
     else setServerErr({ msg: r.error, field: r.field, text: r.reason === 'unreachable' ? summary : undefined, refresh: r.reason === 'changed' })
   }
 
-  const Step = ({ label, sub, img, value, set, off, left }: { label: string; sub: string; img: string; value: number; set: (n: number) => void; off: boolean; left: number | null }) => (
-    <div className={`o-row${off ? ' o-off' : ''}`}>
-      <span className="o-img"><img src={img} alt="" /></span>
-      <div className="o-what"><b>{label}</b><span>{off ? `Sold out for ${day?.label}` : left != null ? `Only ${left} left. ${sub}` : sub}</span></div>
-      <div className="o-step">
-        <button type="button" aria-label={`One less ${label}`} disabled={value === 0} onClick={() => set(Math.max(0, value - 1))}>−</button>
-        <output aria-live="polite">{value}</output>
-        <button type="button" aria-label={`One more ${label}`} disabled={off || value >= (left ?? maxPerItem)} onClick={() => set(Math.min(maxPerItem, value + 1))}>+</button>
-      </div>
-    </div>
-  )
-
   // Keep the confirmation on screen (the panel gets shorter after sending, especially on phones).
   useEffect(() => {
     if (!done || !panel.current) return
@@ -516,8 +517,8 @@ function Order() {
         ) : (
           <form noValidate onSubmit={submit}>
             {!isProdSite && !isPreview && <p className="o-proto">Test site: these bake days are made up and orders are practice only. Please don't enter a real customer's name or number.</p>}
-            <Step label={week.name} sub={`$${prices.flavor.one}, 6 for $${prices.flavor.six}, 12 for $${prices.flavor.twelve}`} img={photo(week.photo)} value={flavor} set={setFlavor} off={flavorOff} left={da?.flavorLeft ?? null} />
-            <Step label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={ogPhoto} value={og} set={setOg} off={ogOff} left={da?.ogLeft ?? null} />
+            <Step dayLabel={day?.label} label={week.name} sub={`$${prices.flavor.one}, 6 for $${prices.flavor.six}, 12 for $${prices.flavor.twelve}`} img={photo(week.photo)} value={flavor} set={setFlavor} off={flavorOff} left={da?.flavorLeft ?? null} />
+            <Step dayLabel={day?.label} label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={ogPhoto} value={og} set={setOg} off={ogOff} left={da?.ogLeft ?? null} />
             <fieldset className="o-stops">
               <legend>Which bake day?</legend>
               {week.days.map((d) => {
@@ -640,7 +641,12 @@ export default function App() {
   }, [])
   const [dock, setDock] = useState(false)
   useEffect(() => {
-    const on = () => setDock(window.scrollY > window.innerHeight * 0.9)
+    // Hide the bar while the order form is on screen, so it never covers the real Send button.
+    const on = () => {
+      const r = document.getElementById('order')?.getBoundingClientRect()
+      const ordering = !!r && r.top < window.innerHeight * 0.8 && r.bottom > 80
+      setDock(window.scrollY > window.innerHeight * 0.9 && !ordering)
+    }
     on(); window.addEventListener('scroll', on, { passive: true })
     return () => window.removeEventListener('scroll', on)
   }, [])
