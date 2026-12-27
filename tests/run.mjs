@@ -14,6 +14,8 @@ async function main() {
   check('Security headers on site', !!home.headers.get('content-security-policy') && home.headers.get('x-content-type-options') === 'nosniff')
   check('Share image + favicon + robots served', (await fetch(`${BASE}/share.jpg`)).ok && (await fetch(`${BASE}/favicon.png`)).ok && (await (await fetch(`${BASE}/robots.txt`)).text()).includes('Disallow: /admin'))
   check('Photos and fonts served as files', (await fetch(`${BASE}/img/milkrun_fr.webp`)).ok && (await fetch(`${BASE}/fonts/shrikhand.woff2`)).ok)
+  const gone = await fetch(`${BASE}/assets/App-old.js`)
+  check('Missing script file is a real 404 and never cached', gone.status === 404 && gone.headers.get('cache-control') === 'no-store')
   check('Unknown API path gives 404 JSON', (await fetch(`${BASE}/api/nope`)).status === 404)
 
   // ---------- Availability ----------

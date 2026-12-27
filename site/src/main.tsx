@@ -22,4 +22,19 @@ load().then(async (data) => {
   // Test copies of the site stay out of Google. The real domain is unaffected.
   if (!isProdSite) document.head.append(Object.assign(document.createElement('meta'), { name: 'robots', content: 'noindex, nofollow' }))
   createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+  try { sessionStorage.removeItem('gc-reload') } catch { /* private mode */ }
+}).catch(async (e) => {
+  // The page's files couldn't load, usually because the site was updated a moment ago. Fetch fresh copies and reload once.
+  console.error(e)
+  let tried = false
+  try { tried = !!sessionStorage.getItem('gc-reload'); sessionStorage.setItem('gc-reload', '1') } catch { tried = true }
+  if (!tried) {
+    const files = performance.getEntriesByType('resource').map((r) => r.name).filter((n) => n.includes('/assets/'))
+    await Promise.allSettled(files.map((n) => fetch(n, { cache: 'reload' })))
+    location.reload()
+    return
+  }
+  const p = Object.assign(document.createElement('p'), { textContent: "The page didn't load. Refresh to try again, or text (816) 366-8318 to order." })
+  p.style.cssText = 'padding:24px;font:18px/1.5 sans-serif'
+  document.getElementById('root')!.replaceChildren(p)
 })

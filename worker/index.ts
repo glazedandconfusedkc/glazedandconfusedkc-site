@@ -9,11 +9,22 @@ import { sendPhoto } from './photos'
 import { homePage } from './page'
 import { retryPending } from './notify'
 
+/**
+ * A script or style file that isn't there must be a real "not found". The normal fallback is the home page with a
+ * one-year cache, so someone who opened the site in the middle of an update would keep a blank page until they cleared their browser.
+ */
+async function asset(req: Request, env: Env): Promise<Response> {
+  const r = await env.ASSETS.fetch(req)
+  if (!r.headers.get('content-type')?.includes('text/html')) return r
+  return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } })
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url), path = url.pathname, get = req.method === 'GET' || req.method === 'HEAD'
     try {
       if (path === '/' && get) return await homePage(req, env)
+      if (path.startsWith('/assets/')) return await asset(req, env)
       if (path === '/api/site' && get) return json(await siteData(env))
       if (path === '/api/availability' && get) {
         const cur = await currentDrop(env)
