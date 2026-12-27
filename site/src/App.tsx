@@ -558,6 +558,9 @@ const Step = ({ label, sub, img, value, set, off, left, dayLabel }: { label: str
   </div>
 )
 
+// How Carlos takes payment. Change it here and it changes everywhere on the form.
+const PAY_WITH = 'cash, Venmo, Cash App or Zelle'
+
 function Order() {
   const { avail, failed } = useAvailability()
   const dayAvail = (id: string) => avail?.days.find((d) => d.id === id)
@@ -638,7 +641,7 @@ function Order() {
     <section id="order" className="order">
       <div className="order-intro">
         <h2>Order in under a minute.</h2>
-        <p>Pick your rolls and your stop, then send your order request. Carlos texts you to confirm it. Pay at pickup or by app.</p>
+        <p>Pick your rolls and your stop, then send your order request. Carlos texts you to confirm it. Pay with {PAY_WITH}.</p>
         <div id="pickup" className="pickup">
           <h3>Pickup</h3>
           <ul>{week.live ? week.days.map((d) => <li key={d.id}><b>{d.label}</b><span>{d.note}</span></li>) : week.stops.map((s) => <li key={s.id}><b>{s.where}</b><span>{s.when}</span></li>)}</ul>
@@ -744,7 +747,7 @@ function Order() {
               {busy ? 'Sending…' : count === 0 ? 'Send order request' : `Send order request, $${total}`}
             </button>
             {extra && <p className="o-note"><b>Allergy note:</b> {week.name} contains {extra}.</p>}
-            <p className="o-fine">Sending this is a request. Your order is set once Carlos texts you to confirm. No card payment online. Need to change or cancel? Text <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> with your order number.</p>
+            <p className="o-fine">Sending this is a request. Your order is set once Carlos texts you to confirm. Pay with {PAY_WITH}, no card payment online. Need to change or cancel? Text <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> with your order number.</p>
             <p className="o-fine o-privacy"><b>Your privacy:</b> we use your name and number only to handle your order. We don't sell them or send marketing texts. Want them removed? Text <span className="nowrap">{contact.phone}</span>.</p>
           </form>
         )}
