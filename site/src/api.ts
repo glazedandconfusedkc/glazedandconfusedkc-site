@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isPreview, isProdSite, web3formsKey, week, dropId } from './week'
 
-export type DayAvail = { id: string; available: boolean; reason: string; left: number | null; flavorSoldOut: boolean; flavorLeft: number | null; ogSoldOut: boolean; ogLeft: number | null }
+export type DayAvail = { id: string; available: boolean; reason: string; left: number | null; flavorSoldOut: boolean; flavorLeft: number | null; ogSoldOut: boolean; ogLeft: number | null; most: { all: number | null; flavor: number | null; og: number | null } }
 export type Avail = { dropId: number; live: boolean; orderingOpen: boolean; days: DayAvail[] }
 
 const headers = { 'content-type': 'application/json' }
@@ -17,7 +17,7 @@ export function useAvailability() {
   useEffect(() => {
     if (isPreview) {
       const has = (d: (typeof week.days)[number]) => d.limits.all != null || (d.limits.flavor != null && d.limits.og != null)
-      setAvail({ dropId, live: true, orderingOpen: true, days: week.days.map((d) => ({ id: d.id, available: has(d), reason: has(d) ? '' : 'not_open', left: null, flavorSoldOut: false, flavorLeft: null, ogSoldOut: false, ogLeft: null })) })
+      setAvail({ dropId, live: true, orderingOpen: true, days: week.days.map((d) => ({ id: d.id, available: has(d), reason: has(d) ? '' : 'not_open', left: null, flavorSoldOut: false, flavorLeft: null, ogSoldOut: false, ogLeft: null, most: { all: d.limits.all, flavor: d.limits.flavor, og: d.limits.og } })) })
       return
     }
     let alive = true
@@ -33,8 +33,10 @@ export function useAvailability() {
 }
 
 export type OrderInput = { dropId: number; total: number; qtyFlavor: number; qtyOg: number; dayId: string; stopId: string; name: string; phone: string; note: string; idemKey: string; startedAt: number; company: string }
+/** What the customer asked for, as the server saved it. */
+export type Receipt = { flavorName: string; qtyFlavor: number; qtyOg: number; day: string; stopId: string; where: string; when: string }
 export type OrderResult =
-  | { ok: true; orderNo: string; rolls: number; total: number; duplicate?: boolean; fallback?: boolean; test?: boolean }
+  | { ok: true; orderNo: string; rolls: number; total: number; receipt?: Receipt; duplicate?: boolean; fallback?: boolean; test?: boolean }
   | { ok: false; error: string; field?: string; reason?: string }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))

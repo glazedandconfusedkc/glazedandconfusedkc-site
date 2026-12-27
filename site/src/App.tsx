@@ -5,7 +5,7 @@ import { photos } from './photos'
 import { EXTRA_ICING, bestPrice as sharedBest, mixedDeal, normalizePhone } from '../../shared/pricing'
 import { maxPerItem } from '../../shared/week'
 import { week, prices, contact, mixed, founder, isProdSite, isPreview, cast, photo, ogPhoto, dropId } from './week'
-import { useAvailability, sendOrder, sendVote, newKey } from './api'
+import { useAvailability, sendOrder, sendVote, newKey, type Receipt } from './api'
 
 // ---------------------------------------------------------------------------
 // Glazed & Confused KC, version 5
@@ -124,12 +124,16 @@ function Shot({ src, alt, className, style }: { src: string; alt: string; classN
 const sceneTops = (g: { H: number; tf: number }) => ({ ft: Math.max(24, Math.min(90, g.H * 0.1)), og: 16 + g.tf * 1.9 * 0.46 + Math.max(20, g.H * 0.07) })
 
 // DESKTOP: the release scene. Scroll 1.5 screens: the OG steps aside, the weekly flavor takes the stage on its color.
+// The moves use the first part of the scroll; the rest holds the finished picture still, so it's never sliding away while it lands.
+const PLAY = 0.62
+
 function Scene() {
   const ref = useRef<HTMLElement>(null)
   const reduce = useReducedMotion()
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] })
-  const smooth = useSpring(scrollYProgress, { stiffness: 120, damping: 26, mass: 0.4 })
-  const p: MotionValue<number> = reduce ? scrollYProgress : smooth
+  const played = useTransform(scrollYProgress, [0, PLAY], [0, 1])
+  const smooth = useSpring(played, { stiffness: 260, damping: 34, mass: 0.4 })
+  const p: MotionValue<number> = reduce ? played : smooth
 
   // Final positions come from the real window size, and each text block shrinks a little if it would run off the bottom.
   // Short laptop windows (bookmarks bar + taskbar leave about 550px) are the ones that used to cut off the pickup days.
@@ -152,7 +156,8 @@ function Scene() {
   }, [])
   const { W, H, strip, vh, tf } = g
   const end = sceneTops(g)
-  const slapW = Math.max(120, Math.min(180, W * 0.11))
+  // The sticker sits in the open space above The OG, never on the roll.
+  const slapW = Math.max(90, Math.min(180, W * 0.11, vh * 0.27 - 34))
   const ftW = Math.min(W * (W < 1200 ? 0.18 : 0.225), H * 0.5), ogW = Math.min(W * (W < 1200 ? 0.14 : 0.17), H * 0.4)
   const ogX = Math.min(56, W * 0.04), infoX0 = W * 0.5 + ftW + 28
 
@@ -216,7 +221,7 @@ function Scene() {
           <motion.span className="ft-tag" style={{ opacity: copyOpacity }}><small>{week.live ? (week.note || 'This week only') : 'Last week'}</small><b>{feature.name}</b><span>{feature.aka}{week.live ? `, $${prices.flavor.one}` : ''}</span></motion.span>
         </motion.div>
 
-        <motion.img src={photos.logo} alt="" className="slap" style={{ top: Math.min(vh * 0.62, H - slapW * 0.9), width: slapW, opacity: sticker, rotate: stickerRot }}
+        <motion.img src={photos.logo} alt="" className="slap" style={{ top: vh * 0.27 - slapW - 18, left: W * 0.87 - slapW / 2, width: slapW, opacity: sticker, rotate: stickerRot }}
           initial={reduce ? false : { scale: 1.8 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.85 }} />
 
         <motion.div ref={info} id="week" className="scene-info" style={{ opacity: infoIn, visibility: infoVis, x: infoX, scale: g.info, left: infoX0, top: end.ft, width: Math.min(420, W - infoX0 - ogX) }}>
@@ -290,7 +295,7 @@ function MobileHero() {
   }, [pinned])
 
   const { scrollY } = useScroll()
-  const raw = useTransform(() => (geo.dist ? Math.min(1, Math.max(0, scrollY.get() / geo.dist)) : 0))
+  const raw = useTransform(() => (geo.dist ? Math.min(1, Math.max(0, scrollY.get() / (geo.dist * PLAY))) : 0))
   const p = useSpring(raw, { stiffness: 260, damping: 34, mass: 0.4 })
   // How far along a move is, eased, between two points of the scroll.
   const part = (a: number, b: number) => { const v = Math.min(1, Math.max(0, (p.get() - a) / (b - a))); return v * v * (3 - 2 * v) }
@@ -566,6 +571,20 @@ const Step = ({ label, sub, img, value, set, off, left, dayLabel }: { label: str
 
 // How Carlos takes payment. Change it here and it changes everywhere on the form.
 const PAY_WITH = 'cash, Venmo, Cash App or Zelle'
+// How fast Carlos answers an order. Only promise what he can keep.
+const REPLY_WITHIN = '24 hours'
+
+// The order, spelled out, so it's worth a screenshot.
+function ReceiptList({ r, total }: { r: Receipt; total: number | null }) {
+  const byText = r.stopId === 'text'
+  return (
+    <dl className="o-receipt">
+      <div><dt>Rolls</dt><dd>{r.qtyFlavor > 0 && <span>{r.qtyFlavor} × {r.flavorName}</span>}{r.qtyOg > 0 && <span>{r.qtyOg} × The OG</span>}</dd></div>
+      {total != null && <div><dt>Total</dt><dd>${total}</dd></div>}
+      <div><dt>Pickup</dt><dd><span>{r.day}</span>{byText ? <span>Carlos texts you the spot and time</span> : <><span>{r.where}, {r.when}</span><small>Exact spot comes by text.</small></>}</dd></div>
+    </dl>
+  )
+}
 
 function Order() {
   const { avail, failed } = useAvailability()
@@ -594,12 +613,19 @@ function Order() {
 
   const day = week.days.find((d) => d.id === dayId) ?? week.days[0]
   const da = day ? dayAvail(day.id) : undefined
-  const textStop = day?.stops.length === 1
-  const stop = textStop ? day.stops[0] : day?.stops.find((s) => s.id === stopId)
+  const oneStop = day?.stops.length === 1
+  const stop = oneStop ? day.stops[0] : day?.stops.find((s) => s.id === stopId)
   const flavorOff = !!da?.flavorSoldOut, ogOff = !!da?.ogSoldOut
   const price = bestPrice(flavor, og)
   const total = price.total
   const count = flavor + og
+  // How many rolls too many this order is for a day, and what ran short. The server checks again when it's sent.
+  const tooMany = (id: string) => {
+    const m = dayAvail(id)?.most, short = (n: number, cap: number | null | undefined) => (cap == null ? 0 : Math.max(0, n - cap))
+    return ([[short(flavor, m?.flavor), m?.flavor, week.name], [short(og, m?.og), m?.og, 'The OG'], [short(count, m?.all), m?.all, '']] as [number, number, string][]).sort((a, b) => b[0] - a[0])[0]
+  }
+  const [over, room, what] = day ? tooMany(day.id) : [0, 0, '']
+  const swap = over ? usable.find((d) => d.id !== day?.id && !tooMany(d.id)[0] && !(flavor && dayAvail(d.id)?.flavorSoldOut) && !(og && dayAvail(d.id)?.ogSoldOut)) : undefined
   const errs = {
     rolls: count === 0 ? 'Add at least one roll.' : '',
     day: !day || (avail && !da?.available) ? 'Pick a bake day that is still open.' : '',
@@ -623,12 +649,13 @@ function Order() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     setTried(true); setServerErr(null)
-    if (!ok || busy || !day || !stop) return
+    if (!ok || over || busy || !day || !stop) return
     setBusy(true)
     const summary = [`${flavor ? `${flavor} x ${week.name}` : ''}${flavor && og ? ', ' : ''}${og ? `${og} x The OG` : ''}`, `${count} rolls, $${total}${deal ? ` (${deal})` : ''}`, `Pickup: ${day.label}, ${stop.where} ${stop.when}`, ...(note.trim() ? [`Special instructions: ${note.trim()}`] : [])].join('\n')
     const r = await sendOrder({ dropId, total, qtyFlavor: flavor, qtyOg: og, dayId: day.id, stopId: stop.id, name: name.trim(), phone, note: note.trim(), idemKey: idem.current, startedAt: started.current, company }, summary, !!avail)
     setBusy(false)
-    if (r.ok) setDone(r)
+    // The backup path has no saved copy to read back, so it shows what was asked for.
+    if (r.ok) setDone({ ...r, receipt: r.receipt ?? { flavorName: week.name, qtyFlavor: flavor, qtyOg: og, day: day.label, stopId: stop.id, where: stop.where, when: stop.when } })
     else setServerErr({ msg: r.error, field: r.field, text: r.reason === 'unreachable' ? summary : undefined, refresh: r.reason === 'changed' })
   }
 
@@ -672,10 +699,11 @@ function Order() {
             ) : (
               <>
                 <h3 tabIndex={-1}>Order request sent, #{done.orderNo}.</h3>
-                <p>{done.rolls} roll{done.rolls === 1 ? '' : 's'}, ${done.total}. This is a request, not a confirmed order yet: Carlos will text you to confirm it.</p>
+                <p>Not confirmed yet. <b>Carlos will text you within {REPLY_WITHIN}</b> to confirm it.</p>
                 {done.duplicate && <p>We already had this order, so we didn't send it twice.</p>}
               </>
             )}
+            {done.receipt && <ReceiptList r={done.receipt} total={done.fallback ? null : done.total} />}
             <p className="o-change">{done.fallback ? 'Need to change or cancel it?' : `Need to change or cancel #${done.orderNo}?`} Text Carlos at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a>{done.fallback ? '.' : ' with your order number.'}</p>
             {done.test && <p className="o-proto">Test order on the test site. Not a real order.</p>}
             <button type="button" className="btn btn-ink" onClick={reset}>Start a new order</button>
@@ -711,8 +739,15 @@ function Order() {
                 )
               })}
             </fieldset>
-            {textStop ? (
-              <p className="o-note">Carlos texts you the pickup spot and time for {day?.label.split(',')[0]}.</p>
+            {over > 0 && (
+              <div className="o-over" role="alert">
+                <p><b>{room ? `Only ${room}` : 'No'} {what || (room === 1 ? 'roll' : 'rolls')} left for {day.label}.</b> You picked {room + over}. Take off {over} to send your order{swap ? ', or pick another day' : ''}.</p>
+                {swap ? <button type="button" className="btn btn-ink" onClick={() => { setDayId(swap.id); setStopId('') }}>Switch to {swap.label}</button>
+                  : <p>Need that many? Text Carlos at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a>.</p>}
+              </div>
+            )}
+            {oneStop ? (
+              <p className="o-note">{stop?.id === 'text' ? `Carlos texts you the pickup spot and time for ${day?.label.split(',')[0]}.` : <><b>Pickup {day?.label}:</b> {stop?.where}, {stop?.when?.replace(/\.$/, '')}. Exact spot comes by text.</>}</p>
             ) : (
               <fieldset className="o-stops">
                 <legend>Pickup spot, {day?.label}</legend>
@@ -736,7 +771,7 @@ function Order() {
               </label>
               <label className="o-wide"><span>Special instructions <i>(optional)</i></span>
                 <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={200} placeholder="Icing on the side, a gift, running late" aria-describedby="note-help" />
-                <small id="note-help">Icing on the side is free. Extra icing is ${EXTRA_ICING}. Carlos will tell you if he can do the rest when he confirms. Allergies? Text him at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> before you order.</small>
+                <small id="note-help">Icing on the side is free. Extra icing is ${EXTRA_ICING} per roll, added to your total when Carlos confirms. Want it on a lot of rolls? He'll text you a better option. Allergies? Text him at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> before you order.</small>
               </label>
               <label className="o-hp" aria-hidden="true">Company<input tabIndex={-1} autoComplete="off" value={company} onChange={(e) => setCompany(e.target.value)} /></label>
             </div>
@@ -749,11 +784,11 @@ function Order() {
             {tried && errs.day && <p className="o-err">{errs.day}</p>}
             {serverErr && <p className="o-err" role="alert">{serverErr.msg}{serverErr.refresh && <> <a href="/">Refresh</a></>}{serverErr.text && <> <a href={`sms:${contact.tel}?&body=${encodeURIComponent(`Hi Carlos, order for ${name.trim()}:\n${serverErr.text}`)}`}>Text {contact.phone}</a></>}</p>}
             {failed && !avail && !serverErr && <p className="o-note">Live availability didn't load. You can try sending, or just text us.</p>}
-            <button type="submit" className="btn btn-orange o-send" disabled={busy}>
-              {busy ? 'Sending…' : count === 0 ? 'Send order request' : `Send order request, $${total}`}
+            <button type="submit" className="btn btn-orange o-send" disabled={busy || over > 0}>
+              {busy ? 'Sending…' : over > 0 ? `Take off ${over} roll${over === 1 ? '' : 's'} to send` : count === 0 ? 'Send order request' : `Send order request, $${total}`}
             </button>
             {extra && <p className="o-note"><b>Allergy note:</b> {week.name} contains {extra}.</p>}
-            <p className="o-fine">Sending this is a request. Your order is set once Carlos texts you to confirm. Pay with {PAY_WITH}, no card payment online. Need to change or cancel? Text <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> with your order number.</p>
+            <p className="o-fine">Sending this is a request. <b>Carlos will text you within {REPLY_WITHIN}</b> to confirm, and then your order is set. Pay with {PAY_WITH}, no card payment online. Need to change or cancel? Text <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> with your order number.</p>
             <p className="o-fine o-privacy"><b>Your privacy:</b> we use your name and number only to handle your order. We don't sell them or send marketing texts. Want them removed? Text <span className="nowrap">{contact.phone}</span>.</p>
           </form>
         )}

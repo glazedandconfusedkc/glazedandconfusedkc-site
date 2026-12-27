@@ -2,7 +2,7 @@
 // The quick switches (open, sold out) live in `settings`, also by date. So nothing carries into another week.
 import type { Env } from './env'
 import { isProd } from './util'
-import { hasLimit, lowAt, type BakeDay } from '../shared/week'
+import { hasLimit, lowAt, maxPerItem, type BakeDay } from '../shared/week'
 import { kcToUtc } from '../shared/time'
 import type { Current } from './drops'
 
@@ -92,14 +92,19 @@ export async function statesFor(env: Env, cur: Current | null, now = Date.now())
   return dayStates(now, cur, await loadSettings(env, dates), await requestedByDay(env, dates))
 }
 
-/** What the public page sees. Exact counts are only shown when low, so the page never brags or misleads. */
+/**
+ * What the public page sees. `left` is only filled in when stock is low, so the page never brags or misleads.
+ * `most` is the biggest order that fits, so the form can warn before someone sends too many.
+ */
 export function publicView(st: States, dropId: number) {
   const low = (d: DayState, n: number | null) => (d.available && n != null && n <= lowAt ? n : null)
+  const fits = (n: number | null) => (n == null ? null : Math.min(n, 2 * maxPerItem))
   return {
     dropId, live: st.live, orderingOpen: st.orderingOpen,
     days: st.days.map((d) => ({
       id: d.day.id, available: d.available, reason: d.reason === 'no_limit' ? 'not_open' : d.reason,
       left: low(d, d.remaining), flavorSoldOut: d.flavorSoldOut, flavorLeft: low(d, d.flavorRemaining), ogSoldOut: d.ogSoldOut, ogLeft: low(d, d.ogRemaining),
+      most: { all: fits(d.remaining), flavor: fits(d.flavorRemaining), og: fits(d.ogRemaining) },
     })),
   }
 }

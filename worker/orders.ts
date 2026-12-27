@@ -14,12 +14,15 @@ type Body = {
 const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN)
 const fail = (error: string, status = 400, extra: Record<string, unknown> = {}) => json({ ok: false, error, ...extra }, status)
 
-export type Existing = { orderNo: string; rolls: number; total: number }
+/** What the customer sees after sending, read back from what was really saved. */
+export type Receipt = { flavorName: string; qtyFlavor: number; qtyOg: number; day: string; stopId: string; where: string; when: string }
+export type Existing = { orderNo: string; rolls: number; total: number; receipt: Receipt }
 const pad = (id: number) => String(id).padStart(4, '0')
 
 async function findExisting(env: Env, where: string, ...args: unknown[]): Promise<Existing | null> {
-  const r = await env.DB.prepare(`SELECT id, rolls, total FROM orders WHERE ${where} LIMIT 1`).bind(...args).first<{ id: number; rolls: number; total: number }>()
-  return r ? { orderNo: pad(r.id), rolls: r.rolls, total: r.total } : null
+  const r = await env.DB.prepare(`SELECT id, rolls, total, flavor_name, qty_flavor, qty_og, bake_day_label, stop_id, stop_where, stop_when FROM orders WHERE ${where} LIMIT 1`).bind(...args)
+    .first<{ id: number; rolls: number; total: number; flavor_name: string; qty_flavor: number; qty_og: number; bake_day_label: string; stop_id: string; stop_where: string; stop_when: string }>()
+  return r ? { orderNo: pad(r.id), rolls: r.rolls, total: r.total, receipt: { flavorName: r.flavor_name, qtyFlavor: r.qty_flavor, qtyOg: r.qty_og, day: r.bake_day_label, stopId: r.stop_id, where: r.stop_where, when: r.stop_when } } : null
 }
 
 const SAME_ORDER = "phone = ? AND week_key = ? AND bake_day_id = ? AND qty_flavor = ? AND qty_og = ? AND status != 'canceled' AND created_at > ?"
@@ -224,5 +227,5 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
   // The order is saved. Now send email + SMS in the background (each on its own); the retry timer covers failures.
   ctx.waitUntil(notifyOrder(env, ins.id).catch((e) => logEvent(env, 'notify_crash', String(e))))
 
-  return json({ ok: true, orderNo: ins.orderNo, rolls, total: price.total, priceNote: mixedNote(price), status: 'pending' })
+  return json({ ok: true, orderNo: ins.orderNo, rolls, total: price.total, priceNote: mixedNote(price), status: 'pending', receipt: { flavorName: week.flavor.name, qtyFlavor: qf, qtyOg: qo, day: ds.day.label, stopId: stop.id, where: stop.where, when: stop.when } satisfies Receipt })
 }

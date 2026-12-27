@@ -52,6 +52,7 @@ async function main() {
 
   // ---------- Order IDs + notifications ----------
   const first = await order({ qtyFlavor: 3, qtyOg: 3, name: 'Jamie Rivera', phone: '816-555-0042' })
+  check('Receipt after sending: flavors, day, spot and time', JSON.stringify(first.receipt) === JSON.stringify({ flavorName: 'MilkRun', qtyFlavor: 3, qtyOg: 3, day: 'Sat, Jan 2', stopId: first.receipt?.stopId, where: "Lee's Summit", when: '9:30 a.m.' }), JSON.stringify(first.receipt))
   check('Order number is 4 digits, sequential', /^\d{4}$/.test(first.orderNo), first.orderNo)
   await waitNotify()
   const ev = sql(`SELECT kind, detail FROM events WHERE kind IN ('mock_email','mock_sms') AND detail LIKE '%${first.orderNo}%'`)
@@ -78,6 +79,7 @@ async function main() {
   const k = key(), ip = freshIp()
   const d1 = await order({ qtyOg: 2, idemKey: k, phone: '8165550500' }, { ip })
   const d2 = await order({ qtyOg: 2, idemKey: k, phone: '8165550500' }, { ip })
+  check('A repeat shows the receipt of the order that was saved', JSON.stringify(d2.receipt) === JSON.stringify(d1.receipt) && !!d2.receipt)
   check('Double tap (same form) returns same order, not a new one', d2.ok && d2.duplicate && d2.orderNo === d1.orderNo)
   const d3 = await order({ qtyOg: 2, phone: '8165550500' })
   check('Same phone + day + rolls within 15 min is treated as a repeat', d3.ok && d3.duplicate && d3.orderNo === d1.orderNo)
@@ -149,6 +151,7 @@ async function main() {
   await setDay('sat', { limit: String(satUsed + 8) })
   let a = await avail()
   check('Low stock shows "only N left" at 6 or fewer (8 left: hidden)', a.days.find((d) => d.id === 'sat').left === null)
+  check('The form still knows the biggest order that fits (8)', a.days.find((d) => d.id === 'sat').most.all === 8, JSON.stringify(a.days))
   const l1 = await order({ qtyOg: 4 })
   a = await avail()
   check('After 4 more: "Only 4 left" shown', l1.ok && a.days.find((d) => d.id === 'sat').left === 4, JSON.stringify(a.days))
@@ -281,6 +284,16 @@ async function main() {
   await tap({ id: nr.id, status: 'confirmed', paid: '1', extra: '0', undone: '1' })
   check('Undo takes the $1 back off', x1.undo === `${nr.id}.confirmed.1.0` && owed().total === o0 && owed().extra_icing === 0, x1.undo)
   check('Silly extra icing number refused', /NOT saved/.test((await tap({ id: nr.id, extra: '99' })).msg) && owed().total === o0)
+  // By the roll: one tap can cover the whole order, and never more rolls than they bought.
+  await order({ qtyFlavor: 2, qtyOg: 10, name: 'Icing Fan', phone: '8165550188' })
+  const fan = sql("SELECT id, total FROM orders WHERE name = 'Icing Fan'")[0], fanNow = () => sql(`SELECT total, extra_icing FROM orders WHERE id = ${fan.id}`)[0]
+  check('Dashboard offers extra icing on every roll in one tap', (await (await admin('/admin')).text()).includes('Extra icing on all 12, $12'))
+  await tap({ id: fan.id, extra: '12' })
+  check('Extra icing on all 12 rolls adds $12, and the text says so', fanNow().total === fan.total + 12 && (await (await admin('/admin')).text()).includes('+ extra icing on all 12 rolls'))
+  const x5 = await tap({ id: fan.id, extra: '5' })
+  check('Undo works with two-digit icing counts', x5.undo === `${fan.id}.pending.0.12` && (await (await admin(`/admin?flash=x&undo=${x5.undo}`)).text()).includes('>Undo</button>'))
+  check('More icing than rolls is refused', /NOT saved/.test((await tap({ id: fan.id, extra: '13' })).msg) && fanNow().extra_icing === 5)
+  await tap({ id: fan.id, status: 'canceled' })
   const cpage = await (await admin('/admin')).text()
   check('Cancel asks first, and has a cancel text ready with the refund if paid', cpage.includes(`Are you sure you want to cancel #${noted.orderNo}?`) && /is canceled, and I(&#39;|&#x27;|')ll get your \$6 back/.test(cpage))
 

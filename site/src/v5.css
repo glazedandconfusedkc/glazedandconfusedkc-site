@@ -76,7 +76,7 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .og-tag { position: absolute; right: 12px; top: 12px; background: var(--paper); color: var(--ink); font-size: 14px; padding: 6px 12px; border-radius: 999px; }
 .og-tag b { font-family: var(--brand); font-weight: 400; font-size: 17px; }
 .og-cap { position: absolute; left: calc(100% + 24px); top: 0; transform-origin: 0 0; }
-.slap { position: absolute; z-index: 4; width: clamp(130px, 11vw, 180px); left: 80%; top: 62vh; filter: drop-shadow(0 10px 14px rgba(42,18,9,.3)); pointer-events: none; }
+.slap { position: absolute; z-index: 4; filter: drop-shadow(0 10px 14px rgba(42,18,9,.3)); pointer-events: none; }
 .scene-info { position: absolute; z-index: 3; transform-origin: 0 0; color: var(--fi); }
 .scene .wk-name { font-size: clamp(40px, 3.6vw, 60px); }
 .cue { position: absolute; left: var(--pad); bottom: 18px; z-index: 3; font-size: 13px; font-weight: 700; color: var(--soft); display: grid; justify-items: center; gap: 6px; }
@@ -114,7 +114,7 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .o-note { margin-top: 14px; font-size: 15px; color: var(--soft); background: var(--cream); border-radius: 14px; padding: 12px 14px; }
 .pickup li span { text-align: right; max-width: 60%; color: var(--soft); font-size: 15px; }
 /* ---------- PHONES hero ---------- */
-.m-scene { position: relative; height: calc(185svh - var(--navh)); overflow: clip; }
+.m-scene { position: relative; height: calc(200svh - var(--navh)); overflow: clip; }
 .m-stage { --fw: min(48vw, 400px, (100svh - var(--navh) - 396px) / 1.25); position: sticky; top: var(--navh); height: calc(100svh - var(--navh)); box-sizing: border-box; padding: 18px var(--pad) 16px; display: flex; flex-direction: column; }
 /* Runs past the bottom so there is no cream gap when the phone's address bar tucks away. */
 .m-panel { position: absolute; left: 0; right: 0; bottom: -160px; background: var(--fa); }
@@ -364,3 +364,11 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .m-still .m-stage { --fw: min(48vw, 400px); }
 @media (min-width: 600px) { .m-stage { --fw: min(50vw, 400px, (100svh - var(--navh) - 545px) / 1.25); } }
 @media (max-width: 350px) { .m-stage .what { font-size: 14.5px; } }
+/* Order form: too many rolls for the day, and the receipt after sending. */
+.o-over { margin-top: 14px; padding: 14px 16px; border: 2px solid #a8200d; border-radius: 14px; background: #fff; font-size: 16px; }
+.o-over .btn { margin-top: 12px; } .o-over p + p { margin-top: 6px; } .o-over a { color: inherit; text-decoration: underline; }
+.o-over ~ .o-send:disabled { cursor: not-allowed; }
+.o-receipt { margin: 0 0 20px; border-top: 2px solid var(--ink); }
+.o-receipt > div { display: flex; justify-content: space-between; gap: 18px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.o-receipt dt { color: var(--soft); } .o-receipt dd { margin: 0; text-align: right; font-weight: 700; } .o-receipt dd span { display: block; }
+.o-receipt small { font-weight: 400; font-size: 14px; color: var(--soft); }

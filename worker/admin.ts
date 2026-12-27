@@ -141,7 +141,7 @@ async function ordersPage(env: Env, url: URL, flash: string) {
 <label class="field">Backup code<input name="code" maxlength="8" placeholder="only from a backup email"></label><label class="field">Note<input name="note" maxlength="200" placeholder="optional"></label><button type="submit">Add order</button></form></details>` : ''
 
   // Undo puts back exactly what was there before the last tap.
-  const u = /^(\d+)\.(pending|confirmed|completed|canceled)\.([01])\.(\d)$/.exec(url.searchParams.get('undo') ?? '')
+  const u = /^(\d+)\.(pending|confirmed|completed|canceled)\.([01])\.(\d{1,2})$/.exec(url.searchParams.get('undo') ?? '')
   const undo = u ? tap(Number(u[1]), back, { status: u[2], paid: u[3], extra: u[4], undone: 1 }, 'Undo', 'small') : ''
 
   return page(env, 'orders', 'Orders', `${shown && !(shown.publishAt > p.now) ? walkupCard(shown, back, url.searchParams.get('walk') === '1') : ''}${await alertCard(env)}${statusCard(p, st, back)}${weekPicker(p, '/admin')}
@@ -160,7 +160,8 @@ function orderCard(r: Row, back: string, live: boolean) {
   // The test site only pretends to send, so never say "sent" there.
   const word = (s: string) => (s === 'sent' && !live ? 'practice' : s)
   const first = r.name.split(' ')[0], spot = r.stop_where === 'Pickup spot by text' ? `Pickup is ${r.bake_day_label}. I'll text you the spot and time.` : `Pickup is ${r.bake_day_label}, ${r.stop_where} ${r.stop_when}.`
-  const msg = `Hi ${first}! It's Carlos with Glazed & Confused. Your order #${r.order_no} is confirmed: ${items(r)}${r.extra_icing ? ' + extra icing' : ''}, $${r.total}. ${spot} Thank you!`.replace('..', '.')
+  const iced = !r.extra_icing ? '' : r.rolls === 1 ? ' + extra icing' : r.extra_icing === r.rolls ? ` + extra icing on all ${r.rolls} rolls` : ` + extra icing on ${r.extra_icing} roll${r.extra_icing === 1 ? '' : 's'}`
+  const msg = `Hi ${first}! It's Carlos with Glazed & Confused. Your order #${r.order_no} is confirmed: ${items(r)}${iced}, $${r.total}. ${spot} Thank you!`.replace('..', '.')
   // "known" = you confirmed an order from this number before, so Google Voice already has a chat to open.
   const voice = (text: string) => `data-voice="${esc(r.phone)}" data-text="${esc(text)}"${r.known ? ' data-known' : ''}`
   const bye = `Hi ${first}, it's Carlos with Glazed & Confused. Your order #${r.order_no} (${items(r)}, ${r.bake_day_label}) is canceled${r.paid ? `, and I'll get your $${r.total} back to you` : ''}. Hope to catch you on the next bake!`
@@ -172,10 +173,11 @@ function orderCard(r: Row, back: string, live: boolean) {
     : r.status === 'completed' ? (r.source === 'walkup' ? go('canceled', 'Remove this sale', 'alt') : go('confirmed', 'Not picked up yet', 'alt') + sure)
     : go(r.source === 'walkup' ? 'completed' : 'pending', 'Put it back on', 'alt')
   const open = r.source !== 'walkup' && (r.status === 'pending' || r.status === 'confirmed')
-  const icing = open ? tap(r.id, back, { extra: r.extra_icing + 1 }, `+ $${EXTRA_ICING} extra icing`, 'alt') + (r.extra_icing ? tap(r.id, back, { extra: r.extra_icing - 1 }, '&minus; Extra icing', 'alt') : '') : ''
+  // $1 a roll: one at a time, or every roll in one tap.
+  const icing = open ? (r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.extra_icing + 1 }, `+ $${EXTRA_ICING} extra icing`, 'alt') : '') + (r.rolls > 1 && r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.rolls }, `Extra icing on all ${r.rolls}, $${r.rolls * EXTRA_ICING}`, 'alt') : '') + (r.extra_icing ? tap(r.id, back, { extra: r.extra_icing - 1 }, '&minus; Extra icing', 'alt') : '') : ''
   const state = { pending: 'Pending', confirmed: 'Confirmed', completed: r.source === 'walkup' ? 'Sold' : 'Picked up', canceled: 'Canceled' }[r.status] ?? r.status
   return `<article class="order s-${esc(r.status)}" id="o${r.id}"><div class="o-top"><div><b class="o-name">${esc(r.name)}</b> <span class="muted">#${esc(r.order_no)}</span> <span class="pill st-${esc(r.status)}">${esc(state)}</span>${r.source === 'manual' || r.source === 'backup' ? ` <span class="pill">${r.source === 'backup' ? 'from backup email' : 'by hand'}</span>` : ''}</div><b class="o-sum">$${r.total}</b></div>
-<p class="o-items">${esc(items(r))}<span class="muted"> (${r.rolls} roll${r.rolls === 1 ? '' : 's'}${r.price_note ? `. ${esc(r.price_note)}` : ''})</span>${r.extra_icing ? ` + ${r.extra_icing} extra icing <span class="muted">($${r.extra_icing * EXTRA_ICING})</span>` : ''}</p>
+<p class="o-items">${esc(items(r))}<span class="muted"> (${r.rolls} roll${r.rolls === 1 ? '' : 's'}${r.price_note ? `. ${esc(r.price_note)}` : ''})</span>${r.extra_icing ? ` + extra icing on ${r.extra_icing} <span class="muted">($${r.extra_icing * EXTRA_ICING})</span>` : ''}</p>
 ${r.customer_note ? `<p class="o-ask"><b>Special instructions:</b> ${esc(r.customer_note)}</p>` : ''}
 <div class="o-acts">${buttons}${r.status !== 'canceled' ? tap(r.id, back, { paid: r.paid ? 0 : 1 }, r.paid ? '&#10003; Paid' : 'Mark paid', r.paid ? 'paid' : 'alt') : ''}${icing}</div>
 ${r.phone ? `<p class="o-contact"><b>${esc(formatPhone(r.phone))}</b> <button type="button" class="alt small" data-copy="${esc(r.phone)}">Copy number</button> <button type="button" class="alt small" data-copy="${esc(msg)}">Copy confirm text</button> <button type="button" class="alt small" data-open-voice ${voice(msg)}>Google Voice</button></p>` : ''}
@@ -339,7 +341,10 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
       if (status !== undefined && !STATUSES.includes(status as (typeof STATUSES)[number])) return html('Bad status', 400)
       const paid = f.has('paid') ? (f.get('paid') === '0' ? 0 : 1) : undefined
       const extra = f.has('extra') ? Number(f.get('extra')) : undefined
-      if (extra !== undefined && !/^\d$/.test(String(f.get('extra')))) return go(back || '/admin', 'NOT saved: 9 extra icings is the most for one order.', `#o${id}`)
+      if (extra !== undefined) {
+        const rolls = (await env.DB.prepare('SELECT rolls FROM orders WHERE id = ?').bind(id).first<{ rolls: number }>())?.rolls ?? 0
+        if (!/^\d{1,2}$/.test(String(f.get('extra'))) || extra > rolls) return go(back || '/admin', `NOT saved: extra icing goes by the roll, and this order has ${rolls}.`, `#o${id}`)
+      }
       const was = await changeOrder(env, id, { status, paid, note, extra })
       if (!was) return go(back || '/admin', 'NOT saved: that order just changed or wasn\'t found. Check it and try again.')
       const who = `#${was.order_no} ${was.name}`, moved = status !== undefined && status !== was.status
@@ -347,7 +352,7 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
       const msg = f.has('undone') ? (was.name === 'Walk-up' && status === 'canceled' ? 'Undone. That walk-up sale is off the books.' : `Undone. ${who} is back how it was.`)
         : moved && was.status === 'canceled' ? `${who} is back on. Check Inventory in case you're over your limit.`
         : moved ? `${who}: ${{ pending: 'back to pending', confirmed: 'confirmed', completed: 'picked up', canceled: 'canceled, rolls are back on sale' }[status!]}.`
-        : iced ? `${who}: extra icing ${more ? 'added' : 'taken off'}, total is now $${owes}.${was.paid ? ` Already marked paid, so ${more ? 'collect' : 'give back'} the $${EXTRA_ICING}.` : ''}`
+        : iced ? `${who}: extra icing ${more ? 'added' : 'taken off'}, total is now $${owes}.${was.paid ? ` Already marked paid, so ${more ? 'collect' : 'give back'} the $${EXTRA_ICING * Math.abs(extra! - was.extra_icing)}.` : ''}`
         : paid !== undefined && paid !== was.paid ? `${who}: ${paid ? 'paid' : 'not paid'}.` : `${who} saved.`
       const undo = !f.has('undone') && (moved || iced || (paid !== undefined && paid !== was.paid)) ? `&undo=${id}.${was.status}.${was.paid}.${was.extra_icing}` : ''
       return go(back || '/admin', msg, `${undo}#o${id}`)
