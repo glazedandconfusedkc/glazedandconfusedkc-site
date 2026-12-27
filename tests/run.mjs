@@ -274,6 +274,11 @@ async function main() {
   await tap({ id: nr.id, status: 'confirmed', paid: '1', undone: '1' })
   check('Undo brings the order back', st().status === 'confirmed' && sums('sat').r === before)
 
+  await tap({ id: nr.id, status: 'confirmed', paid: '0' })
+  const both = await tap({ id: nr.id, status: 'completed', paid: '1' })
+  check('Paid + picked up is one tap, and one Undo takes both back', st().status === 'completed' && st().paid === 1 && /paid and picked up/.test(both.msg) && both.undo === `${nr.id}.confirmed.0.0`, JSON.stringify(both))
+  await tap({ id: nr.id, status: 'confirmed', paid: '1', undone: '1' })
+
   // ---------- Extra icing ($1) and cancel ----------
   const owed = () => sql(`SELECT total, extra_icing FROM orders WHERE id = ${nr.id}`)[0], o0 = owed().total
   const x1 = await tap({ id: nr.id, extra: '1' })
@@ -287,7 +292,7 @@ async function main() {
   // By the roll: one tap can cover the whole order, and never more rolls than they bought.
   await order({ qtyFlavor: 2, qtyOg: 10, name: 'Icing Fan', phone: '8165550188' })
   const fan = sql("SELECT id, total FROM orders WHERE name = 'Icing Fan'")[0], fanNow = () => sql(`SELECT total, extra_icing FROM orders WHERE id = ${fan.id}`)[0]
-  check('Dashboard offers extra icing on every roll in one tap', (await (await admin('/admin')).text()).includes('Extra icing on all 12, $12'))
+  check('Dashboard offers extra icing on every roll in one tap', (await (await admin('/admin')).text()).includes('>All 12</button>'))
   await tap({ id: fan.id, extra: '12' })
   check('Extra icing on all 12 rolls adds $12, and the text says so', fanNow().total === fan.total + 12 && (await (await admin('/admin')).text()).includes('+ extra icing on all 12 rolls'))
   const x5 = await tap({ id: fan.id, extra: '5' })

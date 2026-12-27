@@ -95,11 +95,12 @@ async function pick(env: Env, url: URL) {
 type Picked = Awaited<ReturnType<typeof pick>>
 const weekName = (c: D.Current) => `${c.week.flavor.name}, ${c.week.bakeDays.map((d) => d.label.replace(/^\w+, /, '')).join(' + ')}`
 
-function statusCard(p: Picked, st: States, back: string) {
+/** Orders only says whether ordering is on; the switch sits in Inventory, away from a stray thumb. */
+function statusCard(p: Picked, st: States, back: string, switchHere = true) {
   const { cur, next, now } = p, up = !!cur && now <= kcToUtc(cur.week.ends)
   const on = up ? `<b>${esc(cur.week.flavor.name)}</b> is on the website until ${esc(kcFormat(kcToUtc(cur.week.ends)))}.` : 'No drop is on the website right now. Customers see "next drop lands soon".'
   return `<div class="card now ${st.orderingOpen ? 'on' : 'off'}"><div><b class="now-h">${st.orderingOpen ? 'Taking orders' : up ? 'Ordering is OFF' : 'Not taking orders'}</b><p>${on}${next ? ` Next up: <b>${esc(D.liveOf(next)!.name)}</b>, ${esc(kcFormat(next.publish_at!))}.` : ''}</p></div>
-<form method="post" action="/admin/ordering"><input type="hidden" name="back" value="${back}"><input type="hidden" name="open" value="${st.masterOn ? '0' : '1'}"><button type="submit" class="${st.masterOn ? 'alt' : 'go'}">${st.masterOn ? 'Turn ordering off' : 'Turn ordering on'}</button></form></div>`
+${switchHere ? `<form method="post" action="/admin/ordering"><input type="hidden" name="back" value="${back}"><input type="hidden" name="open" value="${st.masterOn ? '0' : '1'}"><button type="submit" class="${st.masterOn ? 'alt' : 'go'}">${st.masterOn ? 'Turn ordering off' : 'Turn ordering on'}</button></form>` : '<a href="/admin/inventory">Change</a>'}</div>`
 }
 const weekPicker = (p: Picked, path: string) => p.published.length < 2 ? '' : `<form method="get" action="${path}" class="picker"><label>Week <select name="drop" data-go>${p.published.map((r) => { const c = D.asCurrent(r); return `<option value="${r.id}"${r.id === p.shown?.id ? ' selected' : ''}>${esc(weekName(c))}${r.publish_at! > p.now ? ' (scheduled)' : r.id === p.cur?.id ? ' (now)' : ''}</option>` }).join('')}</select></label><noscript><button>Show</button></noscript></form>`
 
@@ -127,7 +128,7 @@ async function ordersPage(env: Env, url: URL, flash: string) {
   // Grouped by what each customer actually picked, so changing the week never moves an old order.
   const groups = new Map<string, Row[]>()
   for (const r of rows) { const k = `${r.bake_date}|${r.stop_where}|${r.stop_when}`; groups.set(k, [...(groups.get(k) ?? []), r]) }
-  const card = (r: Row) => orderCard(r, back, env.NOTIFY_MODE === 'live')
+  const card = (r: Row) => orderCard(r, back, env.NOTIFY_MODE === 'live', url.searchParams.get('more') === String(r.id))
   const list = [...groups.values()].map((g) => {
     const walks = g.filter((r) => r.source === 'walkup'), sold = walks.filter((r) => r.status !== 'canceled')
     const live = g.filter((r) => r.status !== 'canceled'), sum = (k: 'rolls' | 'total') => live.reduce((a, r) => a + r[k], 0), unpaid = live.filter((r) => !r.paid).reduce((a, r) => a + r.total, 0)
@@ -144,19 +145,18 @@ async function ordersPage(env: Env, url: URL, flash: string) {
   const u = /^(\d+)\.(pending|confirmed|completed|canceled)\.([01])\.(\d{1,2})$/.exec(url.searchParams.get('undo') ?? '')
   const undo = u ? tap(Number(u[1]), back, { status: u[2], paid: u[3], extra: u[4], undone: 1 }, 'Undo', 'small') : ''
 
-  return page(env, 'orders', 'Orders', `${shown && !(shown.publishAt > p.now) ? walkupCard(shown, back, url.searchParams.get('walk') === '1') : ''}${await alertCard(env)}${statusCard(p, st, back)}${weekPicker(p, '/admin')}
+  return page(env, 'orders', 'Orders', `${shown && !(shown.publishAt > p.now) ? walkupCard(shown, back, url.searchParams.get('walk') === '1') : ''}${await alertCard(env)}${statusCard(p, st, back, false)}${weekPicker(p, '/admin')}
 ${open.map((o) => { const r = p.published.find((x) => x.id === o.id); return r ? `<p class="note"><a href="/admin?drop=${o.id}">${o.n} order${o.n === 1 ? '' : 's'} from ${esc(D.liveOf(r)!.name)} week</a> not marked completed yet.</p>` : '' }).join('')}
 ${bake ? `<h2>What to bake</h2><div class="bakes">${bake}</div>` : ''}
 <h2>Orders <span class="count">${rows.length}</span></h2>${list || `<p class="card muted">${shown ? 'No orders for this week yet.' : 'Orders show up here after your first drop goes out. Start one under Weekly drop.'}</p>`}
-${add}<p class="links"><a href="/admin/export.csv?drop=${shown?.id ?? 0}">Download this week (CSV)</a><a href="/admin/export.csv">Download all orders (CSV)</a>${canceled ? `<a href="/admin?drop=${shown?.id}&all=${showCanceled ? 0 : 1}">${showCanceled ? 'Hide' : 'Show'} ${canceled} canceled</a>` : ''}</p>
-<p class="muted">Pending = waiting for your text. Confirmed = you texted back. Picked up = done. Canceled = the rolls go back on sale. Every button saves right away, and Undo shows up after each tap.</p>`, flash, undefined, undo)
+${add}<p class="links">${canceled ? `<a href="/admin?drop=${shown?.id}&all=${showCanceled ? 0 : 1}">${showCanceled ? 'Hide' : 'Show'} ${canceled} canceled</a>` : ''}</p>`, flash, undefined, undo)
 }
 
 /** One-tap button: saves on its own, no separate Save. */
 const tap = (id: number, back: string, fields: Record<string, string | number>, label: string, cls: string, attrs = '') =>
   `<form method="post" action="/admin/order"${attrs}><input type="hidden" name="id" value="${id}"><input type="hidden" name="back" value="${back}">${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${v}">`).join('')}<button type="submit" class="${cls}">${label}</button></form>`
 
-function orderCard(r: Row, back: string, live: boolean) {
+function orderCard(r: Row, back: string, live: boolean, opened: boolean) {
   // The test site only pretends to send, so never say "sent" there.
   const word = (s: string) => (s === 'sent' && !live ? 'practice' : s)
   const first = r.name.split(' ')[0], spot = r.stop_where === 'Pickup spot by text' ? `Pickup is ${r.bake_day_label}. I'll text you the spot and time.` : `Pickup is ${r.bake_day_label}, ${r.stop_where} ${r.stop_when}.`
@@ -167,21 +167,32 @@ function orderCard(r: Row, back: string, live: boolean) {
   const go = (status: string, label: string, cls: string, attrs = '') => tap(r.id, back, { status }, label, cls, attrs)
   // Cancel asks first. An open order also gets a text; a picked-up one is just a fix to the books.
   const sure = `<details class="sure"><summary class="btn alt">Cancel</summary><div><b>Are you sure you want to cancel #${esc(r.order_no)}?</b>${go('canceled', 'Yes, I\'m sure', 'danger', r.status !== 'completed' ? ` ${voice(bye)}` : '')}<button type="button" class="alt" data-keep>Keep it</button></div></details>`
-  const buttons = r.status === 'pending' ? go('confirmed', 'Confirm + text', 'go', ` ${voice(msg)}`) + sure
-    : r.status === 'confirmed' ? go('completed', 'Picked up', '') + sure
-    : r.status === 'completed' ? (r.source === 'walkup' ? go('canceled', 'Remove this sale', 'alt') : go('confirmed', 'Not picked up yet', 'alt') + sure)
-    : go(r.source === 'walkup' ? 'completed' : 'pending', 'Put it back on', 'alt')
-  const open = r.source !== 'walkup' && (r.status === 'pending' || r.status === 'confirmed')
+  const walkup = r.source === 'walkup', pay = (label: string, cls: string) => tap(r.id, back, { paid: r.paid ? 0 : 1 }, label, cls)
+  // Only the next step shows on the card. Everything else waits behind More. People pay ahead or at the handoff, so an unpaid order offers both.
+  const next = r.status === 'pending' ? go('confirmed', 'Confirm + text', 'go', ` ${voice(msg)}`)
+    : r.status === 'confirmed' && !r.paid ? tap(r.id, back, { status: 'completed', paid: 1 }, 'Paid + picked up', 'go') + pay('Paid', 'alt')
+    : r.status !== 'canceled' && !r.paid ? pay(`Mark paid, $${r.total}`, 'go')
+    : r.status === 'confirmed' ? go('completed', 'Picked up', 'go') : ''
+  const open = !walkup && (r.status === 'pending' || r.status === 'confirmed')
   // $1 a roll: one at a time, or every roll in one tap.
-  const icing = open ? (r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.extra_icing + 1 }, `+ $${EXTRA_ICING} extra icing`, 'alt') : '') + (r.rolls > 1 && r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.rolls }, `Extra icing on all ${r.rolls}, $${r.rolls * EXTRA_ICING}`, 'alt') : '') + (r.extra_icing ? tap(r.id, back, { extra: r.extra_icing - 1 }, '&minus; Extra icing', 'alt') : '') : ''
+  const icing = open ? `<div class="o-icing"><b>Extra icing, $${EXTRA_ICING} a roll: ${r.extra_icing} of ${r.rolls}</b>${r.extra_icing ? tap(r.id, back, { extra: r.extra_icing - 1 }, '&minus; 1', 'alt') : ''}${r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.extra_icing + 1 }, '+ 1', 'alt') : ''}${r.rolls > 1 && r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.rolls }, `All ${r.rolls}`, 'alt') : ''}</div>` : ''
+  const other = [
+    r.phone ? `<button type="button" class="alt" data-open-voice ${voice(r.status === 'canceled' ? bye : msg)}>Text again</button>` : '',
+    r.status === 'pending' && !r.paid ? pay('Paid already', 'alt') : '',
+    r.status === 'confirmed' && !r.paid ? go('completed', 'Picked up, not paid', 'alt') : '',
+    r.status !== 'canceled' && r.paid ? pay('Not paid', 'alt') : '',
+    r.status === 'completed' && !walkup ? go('confirmed', 'Not picked up yet', 'alt') : '',
+    r.status === 'canceled' ? go(walkup ? 'completed' : 'pending', 'Put it back on', 'alt') : walkup ? go('canceled', 'Remove this sale', 'alt') : sure,
+  ].join('')
+  const note = `<form method="post" action="/admin/order" class="o-note" data-autosave><input type="hidden" name="id" value="${r.id}"><input type="hidden" name="back" value="${back}"><input name="note" value="${esc(r.admin_note ?? '')}" placeholder="Your own note (saves by itself)" maxlength="200" aria-label="Your note for #${esc(r.order_no)}"><span class="muted" role="status"></span><noscript><button type="submit">Save note</button></noscript></form>`
+  const how = ({ manual: 'Added by hand', backup: 'From a backup email', walkup: 'Walk-up' } as Record<string, string>)[r.source] ?? 'Ordered'
+  const more = `<details class="o-more"${opened ? ' open' : ''}><summary class="btn alt">More</summary><div class="o-other">${other}</div>${icing}${r.admin_note ? '' : note}
+<p class="muted">${r.phone ? `${esc(formatPhone(r.phone))}. ` : ''}${how} ${esc(kcFormat(r.created_at))}.${r.source === 'web' ? ` Your alerts: email ${esc(word(r.email_status))}, text ${esc(word(r.sms_status))}.` : ''}</p></details>`
   const state = { pending: 'Pending', confirmed: 'Confirmed', completed: r.source === 'walkup' ? 'Sold' : 'Picked up', canceled: 'Canceled' }[r.status] ?? r.status
-  return `<article class="order s-${esc(r.status)}" id="o${r.id}"><div class="o-top"><div><b class="o-name">${esc(r.name)}</b> <span class="muted">#${esc(r.order_no)}</span> <span class="pill st-${esc(r.status)}">${esc(state)}</span>${r.source === 'manual' || r.source === 'backup' ? ` <span class="pill">${r.source === 'backup' ? 'from backup email' : 'by hand'}</span>` : ''}</div><b class="o-sum">$${r.total}</b></div>
+  return `<article class="order s-${esc(r.status)}" id="o${r.id}"><div class="o-top"><div><b class="o-name">${esc(r.name)}</b> <span class="muted">#${esc(r.order_no)}</span> <span class="pill st-${esc(r.status)}">${esc(state)}</span>${r.paid ? ' <span class="pill sent">Paid</span>' : r.status === 'confirmed' || r.status === 'completed' ? ' <span class="pill failed">Not paid</span>' : ''}</div><b class="o-sum">$${r.total}</b></div>
 <p class="o-items">${esc(items(r))}<span class="muted"> (${r.rolls} roll${r.rolls === 1 ? '' : 's'}${r.price_note ? `. ${esc(r.price_note)}` : ''})</span>${r.extra_icing ? ` + extra icing on ${r.extra_icing} <span class="muted">($${r.extra_icing * EXTRA_ICING})</span>` : ''}</p>
-${r.customer_note ? `<p class="o-ask"><b>Special instructions:</b> ${esc(r.customer_note)}</p>` : ''}
-<div class="o-acts">${buttons}${r.status !== 'canceled' ? tap(r.id, back, { paid: r.paid ? 0 : 1 }, r.paid ? '&#10003; Paid' : 'Mark paid', r.paid ? 'paid' : 'alt') : ''}${icing}</div>
-${r.phone ? `<p class="o-contact"><b>${esc(formatPhone(r.phone))}</b> <button type="button" class="alt small" data-copy="${esc(r.phone)}">Copy number</button> <button type="button" class="alt small" data-copy="${esc(msg)}">Copy confirm text</button> <button type="button" class="alt small" data-open-voice ${voice(msg)}>Google Voice</button></p>` : ''}
-<form method="post" action="/admin/order" class="o-note" data-autosave><input type="hidden" name="id" value="${r.id}"><input type="hidden" name="back" value="${back}"><input name="note" value="${esc(r.admin_note ?? '')}" placeholder="Your own note (saves by itself)" maxlength="200" aria-label="Your note for #${esc(r.order_no)}"><span class="muted" role="status"></span><noscript><button type="submit">Save note</button></noscript></form>
-<p class="muted o-foot">${esc(kcFormat(r.created_at))}${r.source === 'web' ? ` <span class="pill ${esc(r.email_status)}">Email ${esc(word(r.email_status))}</span> <span class="pill ${esc(r.sms_status)}">Text ${esc(word(r.sms_status))}</span>` : ''}</p></article>`
+${r.customer_note ? `<p class="o-ask"><b>Special instructions:</b> ${esc(r.customer_note)}</p>` : ''}${r.admin_note ? note : ''}
+<div class="o-acts">${next}${more}</div></article>`
 }
 
 /** Walk-up sale, first thing on the page: rolls, where, how they paid. No name or number. */
@@ -262,10 +273,12 @@ async function editorPage(env: Env, id: number, flash: string) {
 async function morePage(env: Env, flash: string) {
   const credit = await env.DB.prepare("SELECT value FROM settings WHERE key = 'sms_credit'").first<{ value: string }>()
   const c = credit ? (JSON.parse(credit.value) as { left: number; at: number }) : null, votes = await tally(env)
+  const cur = await D.currentDrop(env, Date.now())
   const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM orders').first<{ n: number }>()
   const errs = (await env.DB.prepare("SELECT at, kind FROM events WHERE kind IN ('server_error', 'site_data_failed', 'retry_crash', 'notify_crash') AND at > ? ORDER BY id DESC LIMIT 5").bind(Date.now() - 7 * 86400000).all<{ at: number; kind: string }>()).results ?? []
   return page(env, 'more', 'Backup', `<div class="card"><h2>Back up everything</h2><p>One file with every order, drop, flavor and photo (${n?.n ?? 0} orders so far). Do this after each bake week and keep it somewhere private: it has customer names and numbers.</p>
 <button type="button" id="backup" class="go">Download backup</button> <span id="backup-msg" role="status" class="muted"></span></div>
+<div class="card"><h2>Orders as a spreadsheet</h2><p class="links">${cur ? `<a href="/admin/export.csv?drop=${cur.id}">This week</a>` : ''}<a href="/admin/export.csv">Every order</a></p></div>
 <div class="card"><h2>Put a backup back</h2><p>Only for emergencies. It adds back what's missing and never changes or deletes what's already here, so it's safe to run twice.</p><label class="field">Backup file<input type="file" id="restore" accept=".json,application/json"></label><p id="restore-msg" role="status" class="muted"></p></div>
 <div class="card"><h2>Text alerts</h2><p>${c ? `<b>${c.left} credits left</b> as of ${esc(kcFormat(c.at))}. One short order text uses 1.${c.left < 15 ? ' <b class="red">Running low. Top up at textbelt.com.</b>' : ''}` : 'Your credit balance shows up here after the first real text.'}</p></div>
 <div class="card"><h2>Confused Cast votes</h2>${votes.length ? `<ol class="votes">${votes.map((v) => `<li>${esc(v.name)} <b>${v.votes}</b></li>`).join('')}</ol>` : '<p class="muted">No votes yet.</p>'}</div>
@@ -302,7 +315,7 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
       if (!saved.ok || m[2] === 'save') return json(saved)
       const r = await D.publish(env, id, saved.rev!, String(b.when ?? 'now'), b.confirm === true)
       const off = r.ok && !(await statesFor(env, await D.currentDrop(env))).masterOn
-      return json(r.ok ? { ...r, msg: r.msg + (off ? ' Heads up: ordering is OFF. Turn it on from the Orders page when you\'re ready.' : '') } : { ...r, rev: saved.rev })
+      return json(r.ok ? { ...r, msg: r.msg + (off ? ' Heads up: ordering is OFF. Turn it on under Inventory when you\'re ready.' : '') } : { ...r, rev: saved.rev })
     }
     if (post && path === '/admin/api/photo') return savePhoto(req, env)
     if (path === '/admin/api/backup') return backupRows(env, url)
@@ -350,11 +363,11 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
       const iced = extra !== undefined && extra !== was.extra_icing, more = iced && extra > was.extra_icing, owes = was.total + EXTRA_ICING * ((extra ?? 0) - was.extra_icing)
       const msg = f.has('undone') ? (was.name === 'Walk-up' && status === 'canceled' ? 'Undone. That walk-up sale is off the books.' : `Undone. ${who} is back how it was.`)
         : moved && was.status === 'canceled' ? `${who} is back on. Check Inventory in case you're over your limit.`
-        : moved ? `${who}: ${{ pending: 'back to pending', confirmed: 'confirmed', completed: 'picked up', canceled: 'canceled, rolls are back on sale' }[status!]}.`
+        : moved ? `${who}: ${{ pending: 'back to pending', confirmed: 'confirmed', completed: paid && !was.paid ? 'paid and picked up' : 'picked up', canceled: 'canceled, rolls are back on sale' }[status!]}.`
         : iced ? `${who}: extra icing ${more ? 'added' : 'taken off'}, total is now $${owes}.${was.paid ? ` Already marked paid, so ${more ? 'collect' : 'give back'} the $${EXTRA_ICING * Math.abs(extra! - was.extra_icing)}.` : ''}`
         : paid !== undefined && paid !== was.paid ? `${who}: ${paid ? 'paid' : 'not paid'}.` : `${who} saved.`
       const undo = !f.has('undone') && (moved || iced || (paid !== undefined && paid !== was.paid)) ? `&undo=${id}.${was.status}.${was.paid}.${was.extra_icing}` : ''
-      return go(back || '/admin', msg, `${undo}#o${id}`)
+      return go(back || '/admin', msg, `${undo}${extra !== undefined ? `&more=${id}` : ''}#o${id}`)
     }
     if (path === '/admin/walkup') {
       const r = await addWalkup(env, f)

@@ -8,7 +8,7 @@ document.addEventListener('click', async (e) => {
   try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied' } catch { prompt('Copy this:', b.dataset.copy) }
   setTimeout(() => { b.textContent = label }, 2500)
 })
-if (location.search.includes('flash=')) { const u = new URL(location.href); for (const k of ['flash', 'undo', 'walk']) u.searchParams.delete(k); history.replaceState(null, '', u) }
+if (location.search.includes('flash=')) { const u = new URL(location.href); for (const k of ['flash', 'undo', 'walk', 'more']) u.searchParams.delete(k); history.replaceState(null, '', u) }
 
 
 // ---------- Orders: Google Voice ----------

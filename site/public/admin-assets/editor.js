@@ -12,6 +12,8 @@ const msg = (t) => { const m = document.getElementById('bar-msg'); if (m) m.text
 const field = (label, input, hint) => h('label', { class: 'field' }, label, input, hint && h('small', {}, hint))
 const text = (get, set, a = {}) => h('input', { value: get() ?? '', ...a, oninput: (e) => { set(e.target.value); touch(); a.after?.() } })
 const check = (label, get, set, after) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: get(), onchange: (e) => { set(e.target.checked); touch(); after?.() } }), label)
+// Things most weeks don't need stay folded, unless they're already filled in.
+const fold = (title, open, ...kids) => h('details', { open: !!open }, h('summary', {}, title), h('div', { class: 'stack' }, kids))
 const num = (v) => (v === '' ? null : Number(v))
 const src = (p) => (!p ? '' : p.startsWith('/') ? p : `/img/${p}_fr.webp`)
 const label = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '')
@@ -29,11 +31,12 @@ function flavorStep() {
       field('What is it?', text(() => D.aka, (v) => { D.aka = v }, { id: 'f-aka', maxlength: 50, placeholder: 'Cookies & cream cinnamon roll' }))),
     field('One-line description', h('textarea', { id: 'f-blurb', rows: 2, maxlength: 160, oninput: (e) => { D.blurb = e.target.value; touch() } }, D.blurb), 'Up to 160 letters. Say what it tastes like.'),
     field('Toppings, one per line', h('textarea', { id: 'f-build', rows: 4, oninput: (e) => { D.build = e.target.value.split('\n'); touch() } }, D.build.join('\n')), 'Up to 6. They show as little tags on the website.'),
-    field('Small tag (optional)', text(() => D.note, (v) => { D.note = v }, { id: 'f-note', maxlength: 30, placeholder: 'Back by request' }), 'Leave it empty for "This week only".'),
     h('div', {}, h('b', {}, 'Allergens'), h('p', { class: 'muted' }, `Every roll already lists ${B.base.join(', ').toLowerCase()}. Tick anything else in this one:`),
       h('div', { class: 'chips' }, B.extra.map((a) => check(a, () => D.allergens.includes(a), (on) => { D.allergens = on ? [...D.allergens, a] : D.allergens.filter((x) => x !== a) }))),
       check('I checked this against the recipe and the labels', () => D.allergensChecked, (v) => { D.allergensChecked = v })),
-    existing() && !own ? check(`Also update its Confused Cast card (No. ${D.flavorNo})`, () => D.updateCast, (v) => { D.updateCast = v }) : null)
+    fold('Extras (optional)', false,
+      field('Small tag (optional)', text(() => D.note, (v) => { D.note = v }, { id: 'f-note', maxlength: 30, placeholder: 'Back by request' }), 'Leave it empty for "This week only".'),
+      existing() && !own ? check(`Also update its Confused Cast card (No. ${D.flavorNo})`, () => D.updateCast, (v) => { D.updateCast = v }) : null))
 }
 function choose(v) {
   const f = B.flavors.find((x) => String(x.no) === v)
@@ -118,12 +121,12 @@ function dayCard(d, i) {
       d.byText ? h('p', { class: 'muted' }, 'Know the area and a rough time? Untick this and type them as a pickup spot, like "Lee\'s Summit" and "around 5 p.m." People order more easily when they can plan, and the site still says the exact spot comes by text.') : h('div', {}, h('b', {}, 'Pickup spots'), d.stops.map((s, j) => h('div', { class: 'stoprow' }, text(() => s.where, (v) => { s.where = v }, { placeholder: 'Lee\'s Summit', 'aria-label': 'Place', maxlength: 40 }), text(() => s.when, (v) => { s.when = v }, { placeholder: '9:30 a.m.', 'aria-label': 'Time', maxlength: 30 }), h('button', { type: 'button', class: 'alt', 'aria-label': 'Remove this spot', onclick: () => { d.stops.splice(j, 1); touch(); redraw() } }, '×'))),
         d.stops.length < 4 ? h('button', { type: 'button', class: 'alt small', onclick: () => { d.stops.push({ where: '', when: '' }); touch(); redraw() } }, 'Add a pickup spot') : null),
       h('div', {}, h('b', {}, 'How many are you baking?'), h('p', { class: 'muted' }, 'Fill in the first two, or just the total. The website stops selling when it hits these.'), h('div', { class: 'three' }, lim(d, 'flavor', D.name || 'Flavor'), lim(d, 'og', 'The OG'), lim(d, 'all', 'All rolls'))),
-      field('Order deadline (optional)', h('input', { type: 'datetime-local', value: d.cutoff.replace(' ', 'T'), onchange: (e) => { d.cutoff = e.target.value.replace('T', ' '); touch() } }), 'Kansas City time. Empty = orders stay open until the bake day.')))
+      fold('Order deadline (optional)', d.cutoff, field('Orders close', h('input', { type: 'datetime-local', value: d.cutoff.replace(' ', 'T'), onchange: (e) => { d.cutoff = e.target.value.replace('T', ' '); touch() } }), 'Kansas City time. Empty = orders stay open until the bake day.'))))
   return card
 }
 const daysStep = () => step(4, 'days', 'Bake days', h('div', {}, D.days.map(dayCard)),
   D.days.length < 5 ? h('button', { type: 'button', class: 'alt', onclick: () => { const last = D.days[D.days.length - 1]; D.days.push({ date: '', preorderOnly: false, byText: false, stops: last ? last.stops.map((s) => ({ ...s })) : [{ where: '', when: '' }], limits: { all: null, flavor: null, og: null }, cutoff: '' }); touch(); draw('days') } }, 'Add a bake day') : null,
-  field('Take the drop off the website (optional)', h('input', { type: 'datetime-local', value: D.closes.replace(' ', 'T'), onchange: (e) => { D.closes = e.target.value.replace('T', ' '); touch() } }), 'Empty = 3 PM on the last bake day.'))
+  fold('Take it off the website early or late (optional)', D.closes, field('Comes off', h('input', { type: 'datetime-local', value: D.closes.replace(' ', 'T'), onchange: (e) => { D.closes = e.target.value.replace('T', ' '); touch() } }), 'Kansas City time. Empty = 3 PM on the last bake day.')))
 
 // ---------- 5. Prices ----------
 function pricesStep() {

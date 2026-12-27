@@ -41,7 +41,7 @@ export const PALETTE: Record<string, { label: string; bg: string; ink: string }>
   purple: { label: 'Purple', bg: '#7a3fc6', ink: '#fbf4e8' },
 }
 export const BASE_ALLERGENS = ['Wheat', 'Milk', 'Eggs', 'Soy']
-export const EXTRA_ALLERGENS = ['Peanuts', 'Tree nuts', 'Sesame', 'Fish', 'Shellfish']
+export const EXTRA_ALLERGENS = ['Peanuts', 'Tree nuts', 'Sesame']
 export const DEFAULT_PRICES: Prices = { flavor: { one: 6, six: 32, twelve: 60 }, og: { one: 5, six: 25, twelve: 48 }, mixed: { six: 29, twelve: 54 } }
 export const maxPerItem = 48
 export const lowAt = 6              // show "Only N left" at this many or fewer
