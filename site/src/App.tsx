@@ -378,6 +378,9 @@ function loadHearts(): Record<number, boolean> {
 }
 
 // The Confused Cast: one list of every flavor. Hover or tap a name to see the roll.
+// The sticker on The OG in the Confused Cast. Change the words here.
+const OG_TAG = 'Never confused. Always here.'
+
 function Cast() {
   const wide = useWide()
   const list = useMemo(() => [...cast].filter((d) => !(week.live && d.no === week.no)).reverse(), [])
@@ -398,9 +401,11 @@ function Cast() {
     <section id="cast" className="cast">
       <div className="cast-head">
         <h2>The Confused Cast</h2>
-        <p>Every flavor so far, newest first. Heart the ones you want back.{total > 0 && <b className="cast-count"> You've hearted {total}.</b>}</p>
+        <p>Past flavors. Vote for the one you want back.{total > 0 && <b className="cast-count"> You've voted for {total}.</b>}</p>
       </div>
       <div className="cast-body">
+        <div>
+        <div className="cast-og"><img src={ogPhoto} alt="" loading="lazy" /><b className="cast-name">The OG</b><span className="cast-tag">{OG_TAG}</span></div>
         <ol className="cast-list">
           {list.map((x) => {
             const on = x.no === active
@@ -415,9 +420,9 @@ function Cast() {
                     <span className="cast-name">{x.name}</span>
                     <span className="cast-aka">{x.aka}</span>
                   </button>
-                  <button type="button" className={`cast-heart${hearts[x.no] ? ' on' : ''}`} aria-pressed={!!hearts[x.no]}
-                    aria-label={hearts[x.no] ? `Remove your vote for ${x.name}` : `Vote to bring back ${x.name}`} onClick={() => toggle(x.no)}>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.1 5.2 3 1.6-1.9 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z" /></svg>
+                  <button type="button" className={`cast-vote${hearts[x.no] ? ' on' : ''}`} aria-pressed={!!hearts[x.no]}
+                    aria-label={hearts[x.no] ? `Voted for ${x.name}. Tap to take it back` : `Bring it back: vote for ${x.name}`} onClick={() => toggle(x.no)}>
+                    {hearts[x.no] ? <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>Voted</> : 'Bring it back'}
                     {burst === x.no && <span className="burst" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ '--a': `${i * 60}deg` } as CSSProperties} />)}</span>}
                   </button>
                 </div>
@@ -433,6 +438,7 @@ function Cast() {
             )
           })}
         </ol>
+        </div>
         <div className="cast-view" aria-live="polite">
           <span className="cast-big-no" aria-hidden="true">{String(d.no).padStart(2, '0')}</span>
           <AnimatePresence mode="popLayout" initial={false}>

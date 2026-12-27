@@ -166,11 +166,13 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .cast-aka { color: var(--soft); font-size: 15px; justify-self: end; text-align: right; }
 .cast-list li.on .cast-name { color: var(--purple); transform: translateX(8px); }
 .cast-list li.on .cast-no { color: var(--purple); }
-.cast-heart { position: relative; width: 46px; height: 46px; flex: none; display: grid; place-content: center; background: none; border: 0; cursor: pointer; color: var(--ink); border-radius: 50%; }
-.cast-heart svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; transition: transform .2s ease; }
-.cast-heart:hover svg { transform: scale(1.12); }
-.cast-heart.on { color: var(--purple); }
-.cast-heart.on svg { fill: currentColor; }
+.cast-vote { position: relative; flex: none; min-width: 122px; min-height: 44px; margin-left: 12px; padding: 8px 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: none; border: 1.5px solid var(--purple); border-radius: 99px; color: var(--purple); font: 700 15px/1.1 var(--body); white-space: nowrap; cursor: pointer; transition: background .2s ease, color .2s ease; }
+.cast-vote:hover { background: rgba(110, 50, 180, .08); }
+.cast-vote.on { background: var(--purple); color: #fff; }
+.cast-vote svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.cast-og { display: flex; align-items: center; gap: 16px; padding: 0 4px 18px; } .cast-og img { width: 64px; height: 64px; object-fit: cover; border-radius: 14px; flex: none; }
+.cast-og .cast-name { white-space: nowrap; }
+.cast-tag { margin-left: auto; text-wrap: balance; background: #f6c21c; color: var(--ink); font: 400 19px/1.1 var(--brand); padding: 9px 14px; border-radius: 6px; transform: rotate(-3deg); text-align: center; }
 .burst { position: absolute; inset: 0; pointer-events: none; }
 .burst i { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -3.5px; border-radius: 50%; background: var(--purple); animation: burst .6s ease-out forwards; }
 .burst i:nth-child(3n+2) { background: var(--yellow); }
@@ -274,6 +276,7 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
   .cast-body { grid-template-columns: 1fr; }
   .cast-view { display: none; }
   .cast-row { grid-template-columns: 30px 1fr; row-gap: 2px; }
+  .cast-name { white-space: normal; } .cast-vote { min-width: 112px; padding: 8px 11px; font-size: 14px; } .cast-og { gap: 12px; } .cast-tag { font-size: 16px; }
   .cast-aka { grid-column: 2; justify-self: start; text-align: left; font-size: 14px; }
   .cast-inline { display: grid; grid-template-columns: 44% 1fr; gap: 16px; align-items: center; padding: 4px 4px 18px; }
   .cast-inline p { font-size: 15px; color: var(--soft); }
