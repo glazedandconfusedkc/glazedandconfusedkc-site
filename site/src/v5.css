@@ -64,7 +64,7 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .title .tl { display: block; overflow: hidden; padding-bottom: .04em; }
 .title em { font-style: normal; color: var(--orange); }
 .title i { font-style: normal; font-family: var(--body); font-weight: 800; font-size: .2em; letter-spacing: 0; background: var(--purple); color: #fff6ea; padding: .1em .38em .14em; border-radius: 8px; vertical-align: 2.7em; margin-left: .25em; display: inline-block; transform: rotate(-6deg); }
-.hero-copy { position: absolute; left: var(--pad); top: calc(6vh + var(--tf) * 1.95); z-index: 3; max-width: 400px; }
+.hero-copy { position: absolute; left: var(--pad); top: calc(6vh + var(--tf) * 1.95); z-index: 3; max-width: 400px; transform-origin: 0 0; }
 .hero-copy p { font-size: 19px; color: var(--soft); }
 .hero-ctas { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 24px; margin-top: 22px; }
 .slot { position: absolute; z-index: 2; }
@@ -75,12 +75,9 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .ft-tag span { font-size: 14px; }
 .og-tag { position: absolute; right: 12px; top: 12px; background: var(--paper); color: var(--ink); font-size: 14px; padding: 6px 12px; border-radius: 999px; }
 .og-tag b { font-family: var(--brand); font-weight: 400; font-size: 17px; }
-.og-cap { position: absolute; left: calc(100% + 28px); bottom: 0; width: 230px; }
-.og-cap h3 { font-family: var(--brand); font-weight: 400; font-size: 40px; line-height: 1; }
-.og-cap p:not(.wk-kicker) { margin-top: 8px; color: var(--soft); font-size: 16px; }
-.og-cap .og-price { color: var(--ink) !important; font-weight: 700; }
+.og-cap { position: absolute; left: calc(100% + 24px); top: 0; transform-origin: 0 0; }
 .slap { position: absolute; z-index: 4; width: clamp(130px, 11vw, 180px); left: 80%; top: 62vh; filter: drop-shadow(0 10px 14px rgba(42,18,9,.3)); pointer-events: none; }
-.scene-info { position: absolute; z-index: 3; left: 75%; top: 11vh; width: calc(25% - var(--pad)); color: var(--fi); }
+.scene-info { position: absolute; z-index: 3; transform-origin: 0 0; color: var(--fi); }
 .scene .wk-name { font-size: clamp(40px, 3.6vw, 60px); }
 .cue { position: absolute; left: var(--pad); bottom: 18px; z-index: 3; font-size: 13px; font-weight: 700; color: var(--soft); display: grid; justify-items: center; gap: 6px; }
 .cue span { width: 2px; height: 28px; background: currentColor; transform-origin: top; animation: cue 1.8s ease-in-out infinite; }
@@ -90,12 +87,15 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .wk { color: var(--fi); }
 .wk-name { font-family: var(--brand); font-weight: 400; font-size: clamp(44px, 6vw, 72px); line-height: .95; letter-spacing: 0; }
 .wk-aka { margin-top: 12px; font-size: 17px; opacity: .92; }
-.wk-build { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.wk-build li { border: 1.5px solid currentColor; border-radius: 999px; padding: 5px 12px; font-size: 14px; font-weight: 600; }
 .wk-when { margin-top: 16px; font-size: 15px; font-weight: 600; }
 .wk-buy { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 16px 20px; align-items: center; }
 .wk-price { font-size: 38px; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
-.wk-price small { font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.wk-price { display: inline-flex; align-items: center; gap: 8px; }
+.wk-price small { font-size: 14px; font-weight: 600; letter-spacing: 0; line-height: 1.25; white-space: nowrap; }
+.wk-og { --fi: var(--ink); --fa: var(--cream); }
+.wk-og .wk-aka { color: var(--soft); opacity: 1; }
+.scene .wk-buy .btn { min-height: 46px; padding: 0 18px; font-size: 16px; }
+.scene .wk-buy { gap: 14px 16px; }
 .wk .btn-ink { background: var(--fi); color: var(--fa); }
 .wk-next { margin-top: 22px; display: grid; gap: 14px; justify-items: start; }
 .wk-next p { font-size: 16px; }
@@ -134,12 +134,10 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .m-still .m-stage { --fw: min(48vw, 400px); position: relative; top: 0; height: auto; padding-bottom: 40px; }
 .m-still .m-shots { margin: 24px 0; }
 .m-week { background: var(--fa); padding: 44px var(--pad) 50px; }
-.m-always { padding: 48px var(--pad) 8px; display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: 20px 18px; align-items: center; }
-.m-always h2 { font-family: var(--brand); font-weight: 400; letter-spacing: 0; font-size: clamp(38px, 11vw, 64px); margin-bottom: 10px; }
-.m-always p { line-height: 1.4; }
-.m-always .m-always-price { margin-top: 10px; font-size: 15px; }
-.m-always-price b { font-size: 24px; }
-.m-always .btn { margin-top: 14px; min-height: 48px; padding: 0 20px; }
+.m-always { padding: 48px var(--pad) 8px; display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: 20px 18px; align-items: start; }
+.m-always .wk-name { font-size: clamp(38px, 11vw, 64px); }
+.m-always .wk-aka { font-size: 16px; line-height: 1.4; }
+.m-always .wk-buy { margin-top: 16px; }
 
 /* ---------- the Confused Cast (cream + purple) ---------- */
 .cast { max-width: var(--max); margin: 0 auto; padding: clamp(80px, 10vw, 150px) var(--pad); }

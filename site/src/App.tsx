@@ -57,19 +57,37 @@ function Nav() {
   )
 }
 
+function Price({ p }: { p: { one: number; six: number; twelve: number } }) {
+  return <span className="wk-price">${p.one}<small>each<br />${p.six} for 6, ${p.twelve} for 12</small></span>
+}
+
+// The OG's block. Same shape and size as the weekly flavor's, so neither one looks like an afterthought.
+function OgInfo() {
+  return (
+    <div className="wk wk-og">
+      <p className="wk-kicker">Always on the menu</p>
+      <h2 className="wk-name">The OG</h2>
+      <p className="wk-aka">The one that started it. Soft from-scratch dough that rises overnight, cinnamon in every layer, and brown butter glaze over the top.</p>
+      <div className="wk-buy">
+        <Price p={prices.og} />
+        <a href="#order" className="btn btn-ink">Order The OG</a>
+      </div>
+    </div>
+  )
+}
+
 // Weekly info block, shared by the desktop scene and the phone layout.
 function WeekInfo() {
   return (
     <div className="wk">
       <p className="wk-kicker">{week.live ? (week.note ? `${week.note}. Confused flavor No. ${week.no}` : `Confused flavor No. ${week.no}, this week only`) : 'Last week'}</p>
       <h2 className="wk-name">{feature.name}</h2>
-      <p className="wk-aka">{feature.aka}{week.live && week.blurb ? `. ${week.blurb}` : ''}</p>
-      <ul className="wk-build">{feature.build.map((b) => <li key={b}>{b}</li>)}</ul>
+      <p className="wk-aka">{feature.aka}. {week.live && week.blurb ? week.blurb : `${feature.build.join(', ')}.`}</p>
       {week.live ? (
         <>
           <ul className="wk-days">{week.days.map((d) => <li key={d.label}><b>{d.label}</b><span>{d.note}</span></li>)}</ul>
           <div className="wk-buy">
-            <span className="wk-price">${prices.flavor.one}<small> each, ${prices.flavor.six} for 6</small></span>
+            <Price p={prices.flavor} />
             <a href="#order" className="btn btn-ink">Order {week.name}</a>
           </div>
         </>
@@ -92,6 +110,9 @@ function Shot({ src, alt, className, style }: { src: string; alt: string; classN
   )
 }
 
+// Where the two photos land, measured from the top of the scene: The OG under the shrunken headline, the flavor near the top.
+const sceneTops = (g: { H: number; tf: number }) => ({ ft: Math.max(24, Math.min(90, g.H * 0.1)), og: 16 + g.tf * 1.9 * 0.46 + Math.max(20, g.H * 0.07) })
+
 // DESKTOP: the release scene. Scroll 1.5 screens: the OG steps aside, the weekly flavor takes the stage on its color.
 function Scene() {
   const ref = useRef<HTMLElement>(null)
@@ -99,32 +120,59 @@ function Scene() {
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] })
   const smooth = useSpring(scrollYProgress, { stiffness: 120, damping: 26, mass: 0.4 })
   const p: MotionValue<number> = reduce ? scrollYProgress : smooth
+
+  // Final positions come from the real window size, and each text block shrinks a little if it would run off the bottom.
+  // Short laptop windows (bookmarks bar + taskbar leave about 550px) are the ones that used to cut off the pickup days.
+  const stage = useRef<HTMLDivElement>(null), copy = useRef<HTMLDivElement>(null), info = useRef<HTMLDivElement>(null), cap = useRef<HTMLDivElement>(null)
+  const [g, setG] = useState({ W: 1280, H: 640, vh: 712, tf: 110, copy: 1, info: 1, cap: 1 })
+  useLayoutEffect(() => {
+    const st = stage.current!
+    const measure = () => {
+      const W = st.offsetWidth, H = st.offsetHeight
+      const tf = parseFloat(getComputedStyle(st.querySelector('.title')!).fontSize)
+      const fit = (el: HTMLElement | null, top: number) => Math.min(1, (H - top - 20) / (el?.offsetHeight || 1))
+      const n = { W, H, vh: window.innerHeight, tf }
+      setG({ ...n, copy: fit(copy.current, copy.current!.offsetTop), info: fit(info.current, sceneTops(n).ft), cap: fit(cap.current, sceneTops(n).og) })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    for (const el of [st, copy.current!, info.current!, cap.current!]) ro.observe(el)
+    void document.fonts?.ready.then(measure)
+    return () => ro.disconnect()
+  }, [])
+  const { W, H, vh, tf } = g
+  const end = sceneTops(g)
+  const ftW = Math.min(W * (W < 1200 ? 0.18 : 0.225), H * 0.5), ogW = Math.min(W * (W < 1200 ? 0.14 : 0.17), H * 0.4)
+  const ogX = Math.min(56, W * 0.04), infoX0 = W * 0.5 + ftW + 28
+
   const t = (out: [number, number] | [string, string], range: [number, number] = [0.08, 0.72]) => useTransform(p, range, out as never)
 
   const panel = t(['inset(0 0 0 100%)', 'inset(0 0 0 47%)'], [0.1, 0.62])
   const titleScale = t([1, 0.46])
-  const titleY = t(['0vh', '-6vh'])
+  const titleY = t([0, 16 - 0.06 * vh])
   const copyOpacity = t([1, 0], [0.05, 0.3])
   const copyY = t(['0px', '-30px'], [0.05, 0.3])
   const copyEvents = useTransform(copyOpacity, (v: number) => (v < 0.5 ? 'none' : 'auto'))
-  const ogLeft = t(['78%', '6%'])
-  const ogTop = t(['27vh', '33vh'])
-  const ogWidth = t(['18vw', '17vw'])
+  const ogLeft = t([W * 0.78, ogX])
+  const ogTop = t([vh * 0.27, end.og])
+  const ogWidth = t([W * 0.18, ogW])
   const ogRot = t([5, 0])
-  const ftLeft = t(['56%', '51%'])
-  const ftTop = t(['9vh', '10vh'])
-  const ftWidth = t(['23.5vw', '22.5vw'])   // about 30% wider than The OG
+  const ftLeft = t([W * 0.56, W * 0.5])
+  const ftTop = t([vh * 0.09, end.ft])
+  const ftWidth = t([W * 0.235, ftW])   // about 30% wider than The OG
   const ftRot = t([-3, 0])
   const sticker = t([1, 0], [0.04, 0.22])
   const stickerRot = t([-12, -40], [0.04, 0.22])
   const ogCap = t([0, 1], [0.55, 0.78])
-  const info = t([0, 1], [0.58, 0.82])
+  const infoIn = t([0, 1], [0.58, 0.82])
+  // Not there yet means not clickable either.
+  const capVis = useTransform(ogCap, (v: number) => (v < 0.05 ? 'hidden' : 'visible')), infoVis = useTransform(infoIn, (v: number) => (v < 0.05 ? 'hidden' : 'visible'))
   const infoX = t(['40px', '0px'], [0.58, 0.82])
   const cue = t([1, 0], [0, 0.06])
 
   return (
     <section ref={ref} id="top" className="scene" style={{ '--fa': feature.accent, '--fi': feature.ink } as CSSProperties}>
-      <div className="stage">
+      <div ref={stage} className="stage">
         <motion.div className="panel" style={{ clipPath: panel }} aria-hidden="true" />
 
         <motion.h1 className="title" style={{ scale: titleScale, y: titleY }}>
@@ -133,7 +181,7 @@ function Scene() {
           <motion.span className="slogan" style={{ opacity: copyOpacity }}><motion.span initial={reduce ? false : { y: '110%' }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1], delay: 0.26 }}>Good Things Rise.</motion.span></motion.span>
         </motion.h1>
 
-        <motion.div className="hero-copy" style={{ opacity: copyOpacity, y: copyY, pointerEvents: copyEvents }}>
+        <motion.div ref={copy} className="hero-copy" style={{ scale: g.copy, opacity: copyOpacity, y: copyY, pointerEvents: copyEvents }}>
           <p>Small-batch cinnamon rolls, new flavors, and a chef's standards in every bite. The OG, always. A new Confused flavor every week.</p>
           <div className="hero-ctas">
             <a href="#order" className="btn btn-orange">Order Your Rolls</a>
@@ -150,11 +198,8 @@ function Scene() {
           initial={reduce ? false : { opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1], delay: 0.25 }}>
           <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
           <motion.span className="og-tag" style={{ opacity: copyOpacity }}><b>The OG</b> ${prices.og.one}</motion.span>
-          <motion.div className="og-cap" style={{ opacity: ogCap }}>
-            <p className="wk-kicker">Always on the menu</p>
-            <h3>The OG</h3>
-            <p>Brown butter glaze. The one that started it.</p>
-            <p className="og-price">${prices.og.one} each, ${prices.og.six} for 6, ${prices.og.twelve} for 12</p>
+          <motion.div ref={cap} className="og-cap" style={{ opacity: ogCap, visibility: capVis, scale: g.cap, width: W * 0.47 - ogX - ogW - 24 - 28 }}>
+            <OgInfo />
           </motion.div>
         </motion.div>
 
@@ -167,7 +212,7 @@ function Scene() {
         <motion.img src={photos.logo} alt="" className="slap" style={{ opacity: sticker, rotate: stickerRot }}
           initial={reduce ? false : { scale: 1.8 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.85 }} />
 
-        <motion.div id="week" className="scene-info" style={{ opacity: info, x: infoX }}>
+        <motion.div ref={info} id="week" className="scene-info" style={{ opacity: infoIn, visibility: infoVis, x: infoX, scale: g.info, left: infoX0, top: end.ft, width: Math.min(420, W - infoX0 - ogX) }}>
           <WeekInfo />
         </motion.div>
 
@@ -304,13 +349,7 @@ function MobileHero() {
       </section>
       <section className="m-always" aria-label="The OG">
         <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
-        <div>
-          <p className="wk-kicker">Always on the menu</p>
-          <h2>The OG</h2>
-          <p>Brown butter glaze. The one that started it.</p>
-          <p className="m-always-price"><b>${prices.og.one}</b> each<br />${prices.og.six} for 6, ${prices.og.twelve} for 12</p>
-          <a href="#order" className="btn btn-ink">Order The OG</a>
-        </div>
+        <OgInfo />
       </section>
     </>
   )
@@ -331,6 +370,7 @@ function loadHearts(): Record<number, boolean> {
 
 // The Confused Cast: one list of every flavor. Hover or tap a name to see the roll.
 function Cast() {
+  const wide = useWide()
   const list = useMemo(() => [...cast].filter((d) => !(week.live && d.no === week.no)).reverse(), [])
   const [active, setActive] = useState(list[0].no)
   const [hearts, setHearts] = useState<Record<number, boolean>>(loadHearts)
@@ -358,7 +398,10 @@ function Cast() {
             return (
               <li key={x.no} className={on ? 'on' : ''}>
                 <div className="cast-line">
-                  <button type="button" className="cast-row" onMouseEnter={() => setActive(x.no)} onFocus={() => setActive(x.no)} onClick={() => setActive(on ? -1 : x.no)} aria-expanded={on}>
+                  <button type="button" className="cast-row" 
+                    // Computers: pointing at a name shows it, and a click never closes it. Phones: one tap opens, the next closes.
+                    onMouseEnter={wide ? () => setActive(x.no) : undefined} onFocus={wide ? () => setActive(x.no) : undefined}
+                    onClick={() => setActive(!wide && on ? -1 : x.no)} aria-expanded={wide ? undefined : on} aria-current={wide && on ? true : undefined}>
                     <span className="cast-no">{String(x.no).padStart(2, '0')}</span>
                     <span className="cast-name">{x.name}</span>
                     <span className="cast-aka">{x.aka}</span>
