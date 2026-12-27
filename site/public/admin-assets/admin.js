@@ -40,7 +40,7 @@ const save = async (f) => {
     return await r.json()
   } catch { return { ok: false, msg: 'NOT saved: no connection. Try again before you send the text.' } }
 }
-// Confirm: save, copy and open Google Voice from one tap.
+// Confirm (or a cancel he said yes to): save, copy and open Google Voice from one tap.
 document.addEventListener('submit', async (e) => {
   const f = e.target
   if (!f.matches('.o-acts form[data-voice]')) return
@@ -52,6 +52,8 @@ document.addEventListener('submit', async (e) => {
   u.searchParams.set('flash', `${r.msg} ${copied ? 'Text copied: paste it in Google Voice.' : 'The text didn\'t copy, use "Copy confirm text".'}${'known' in f.dataset ? '' : ' New number? Use "Copy number" first.'}`)
   location.replace(u)
 })
+// "Are you sure?" has a way out.
+document.addEventListener('click', (e) => { const k = e.target.closest('[data-keep]'); if (k) k.closest('details').open = false })
 // Any other one-tap button: a second tap while it's saving does nothing.
 document.addEventListener('submit', (e) => { if (!e.defaultPrevented && e.target.matches('.o-acts form, .walk form, .flash form')) setTimeout(() => e.target.querySelectorAll('button').forEach((b) => { b.disabled = true })) })
 addEventListener('pageshow', (e) => { if (e.persisted) location.reload() })

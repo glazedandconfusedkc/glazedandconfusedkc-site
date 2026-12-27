@@ -262,7 +262,7 @@ async function main() {
   await admin('/admin/order', { id: nr.id, note: 'Bring a bag' })
   const t1 = await tap({ id: nr.id, paid: '1' }), t2 = await tap({ id: nr.id, status: 'confirmed' }), s1 = st()
   check('Each button changes only its own thing: paid, then confirmed, note kept', s1.status === 'confirmed' && s1.paid === 1 && s1.admin_note === 'Bring a bag', JSON.stringify(s1))
-  check('Every tap offers an undo to exactly what it was', t1.undo === `${nr.id}.pending.0` && t2.undo === `${nr.id}.pending.1`, JSON.stringify([t1, t2]))
+  check('Every tap offers an undo to exactly what it was', t1.undo === `${nr.id}.pending.0.0` && t2.undo === `${nr.id}.pending.1.0`, JSON.stringify([t1, t2]))
   const upage = await (await admin(`/admin?flash=x&undo=${t2.undo}`)).text()
   check('Undo button is on the page', upage.includes('>Undo</button>'))
   const before = sums('sat').r
@@ -270,6 +270,19 @@ async function main() {
   check('Cancel puts the roll back on sale', sums('sat').r === before - 1)
   await tap({ id: nr.id, status: 'confirmed', paid: '1', undone: '1' })
   check('Undo brings the order back', st().status === 'confirmed' && sums('sat').r === before)
+
+  // ---------- Extra icing ($1) and cancel ----------
+  const owed = () => sql(`SELECT total, extra_icing FROM orders WHERE id = ${nr.id}`)[0], o0 = owed().total
+  const x1 = await tap({ id: nr.id, extra: '1' })
+  check('Extra icing adds $1 to what they owe, and says to collect it if already paid', owed().total === o0 + 1 && owed().extra_icing === 1 && /collect the \$1/.test(x1.msg), x1.msg)
+  await tap({ id: nr.id, extra: '1' })
+  check('The same extra icing tap sent twice adds $1 once', owed().total === o0 + 1)
+  check('Extra icing is in the confirm text and the CSV', (await (await admin('/admin')).text()).includes('+ extra icing, $7') && (await (await admin('/admin/export.csv')).text()).includes('extra_icing'))
+  await tap({ id: nr.id, status: 'confirmed', paid: '1', extra: '0', undone: '1' })
+  check('Undo takes the $1 back off', x1.undo === `${nr.id}.confirmed.1.0` && owed().total === o0 && owed().extra_icing === 0, x1.undo)
+  check('Silly extra icing number refused', /NOT saved/.test((await tap({ id: nr.id, extra: '99' })).msg) && owed().total === o0)
+  const cpage = await (await admin('/admin')).text()
+  check('Cancel asks first, and has a cancel text ready with the refund if paid', cpage.includes(`Are you sure you want to cancel #${noted.orderNo}?`) && /is canceled, and I(&#39;|&#x27;|')ll get your \$6 back/.test(cpage))
 
   // ---------- Walk-up sales ----------
   sql('UPDATE holds SET released_at = 1 WHERE released_at IS NULL'); await setDay('sat', {})

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react'
 import './v5.css'
 import { photos } from './photos'
-import { bestPrice as sharedBest, mixedDeal, normalizePhone } from '../../shared/pricing'
+import { EXTRA_ICING, bestPrice as sharedBest, mixedDeal, normalizePhone } from '../../shared/pricing'
 import { maxPerItem } from '../../shared/week'
 import { week, prices, contact, mixed, founder, isProdSite, isPreview, cast, photo, ogPhoto, dropId } from './week'
 import { useAvailability, sendOrder, sendVote, newKey } from './api'
@@ -721,7 +721,7 @@ function Order() {
               </label>
               <label className="o-wide"><span>Special instructions <i>(optional)</i></span>
                 <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={200} placeholder="Icing on the side, a gift, running late" aria-describedby="note-help" />
-                <small id="note-help">Carlos will tell you if he can do it when he confirms. Allergies? Text him at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> before you order.</small>
+                <small id="note-help">Icing on the side is free. Extra icing is ${EXTRA_ICING}. Carlos will tell you if he can do the rest when he confirms. Allergies? Text him at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> before you order.</small>
               </label>
               <label className="o-hp" aria-hidden="true">Company<input tabIndex={-1} autoComplete="off" value={company} onChange={(e) => setCompany(e.target.value)} /></label>
             </div>

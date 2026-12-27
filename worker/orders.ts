@@ -1,6 +1,6 @@
 import type { Env } from './env'
 import { maxPerItem, hasLimit, type Stop } from '../shared/week'
-import { bestPrice, mixedNote, normalizePhone } from '../shared/pricing'
+import { EXTRA_ICING, bestPrice, mixedNote, normalizePhone } from '../shared/pricing'
 import { json, ipHash, logEvent, sameOrigin } from './util'
 import { statesFor, activeHolds, type DayState } from './availability'
 import { currentDrop, getDrop, asCurrent, type Current } from './drops'
@@ -106,16 +106,18 @@ export async function addWalkup(env: Env, f: FormData): Promise<{ id?: number; m
   return { id: r.id, msg: `Sold ${qf + qo} for $${r.price.total}, ${how.toLowerCase()}.${over > 0 ? ` HEADS UP: that's ${over} over your limit for ${ds.day.label}. Make sure the pre-orders are still covered.` : ''}` }
 }
 
-/** Change an order's status, paid mark or note. Canceling a walk-up sale puts its set-aside rolls back. */
-export async function changeOrder(env: Env, id: number, to: { status?: string; paid?: number; note?: string }) {
-  const was = await env.DB.prepare('SELECT status, paid, order_no, name, from_holds FROM orders WHERE id = ?').bind(id).first<{ status: string; paid: number; order_no: string; name: string; from_holds: string | null }>()
+/** Change an order's status, paid mark, note or cups of extra icing (which moves the total). Canceling a walk-up sale puts its set-aside rolls back. */
+export async function changeOrder(env: Env, id: number, to: { status?: string; paid?: number; note?: string; extra?: number }) {
+  const was = await env.DB.prepare('SELECT status, paid, order_no, name, from_holds, extra_icing, total FROM orders WHERE id = ?').bind(id).first<{ status: string; paid: number; order_no: string; name: string; from_holds: string | null; extra_icing: number; total: number }>()
   if (!was) return null
   const status = to.status ?? was.status, sign = status === was.status ? 0 : status === 'canceled' ? 1 : was.status === 'canceled' ? -1 : 0
+  const extra = to.extra ?? was.extra_icing
   const taken: Taken[] = sign && was.from_holds ? JSON.parse(was.from_holds) : []
   // Every line checks the old status, so a double tap changes nothing and the rolls move only once.
   const res = await env.DB.batch([
     ...taken.map(([h, f, o]) => env.DB.prepare('UPDATE holds SET qty_flavor = MAX(0, qty_flavor + ?), qty_og = MAX(0, qty_og + ?) WHERE id = ? AND released_at IS NULL AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND status = ?)').bind(sign * f, sign * o, h, id, was.status)),
-    env.DB.prepare('UPDATE orders SET status = ?, paid = COALESCE(?, paid), admin_note = COALESCE(?, admin_note) WHERE id = ? AND status = ?').bind(status, to.paid ?? null, to.note ?? null, id, was.status),
+    env.DB.prepare('UPDATE orders SET status = ?, paid = COALESCE(?, paid), admin_note = COALESCE(?, admin_note), total = total + ? * (? - extra_icing), extra_icing = ? WHERE id = ? AND status = ? AND extra_icing = ?')
+      .bind(status, to.paid ?? null, to.note ?? null, EXTRA_ICING, extra, extra, id, was.status, was.extra_icing),
   ])
   return res[res.length - 1].meta.changes ? was : null
 }

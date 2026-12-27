@@ -3,6 +3,9 @@ import type { Prices, Tier } from './week'
 /** Straight bundles for one product: dozens, then half dozens, then singles. */
 export const cost = (q: number, p: Tier) => Math.floor(q / 12) * p.twelve + Math.floor((q % 12) / 6) * p.six + (q % 6) * p.one
 
+/** One cup of extra icing. On the side is free. Carlos adds it to the order when he agrees to it. */
+export const EXTRA_ICING = 1
+
 export type Price = { total: number; mixedDozens: number; mixedHalfDozens: number }
 
 /** Cheapest valid total for f flavor rolls + o OG rolls, using even-split mixed boxes (6+6, 3+3) when they help. */

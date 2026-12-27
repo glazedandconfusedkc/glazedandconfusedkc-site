@@ -2,7 +2,7 @@
 import type { Env } from './env'
 import { PALETTE, BASE_ALLERGENS, EXTRA_ALLERGENS, dayLabel, closesAt } from '../shared/week'
 import { kcFormat, kcDate, kcLocal, kcToUtc } from '../shared/time'
-import { bestPrice, formatPhone } from '../shared/pricing'
+import { EXTRA_ICING, bestPrice, formatPhone } from '../shared/pricing'
 import { esc, json, hmac, safeEqual, ipHash, logEvent, isProd, sameOrigin } from './util'
 import { statesFor, saveSwitches, setOrderingOpen, activeHolds, type States } from './availability'
 import { resend, needsAttention } from './notify'
@@ -80,7 +80,7 @@ type Row = {
   id: number; order_no: string; created_at: number; bake_date: string; bake_day_label: string; stop_where: string; stop_when: string
   name: string; phone: string; qty_flavor: number; qty_og: number; rolls: number; total: number; price_note: string | null
   status: string; paid: number; admin_note: string | null; email_status: string; sms_status: string; test: number; flavor_name: string; source: string; drop_id: number | null
-  customer_note: string | null; known?: number
+  customer_note: string | null; extra_icing: number; known?: number
 }
 const items = (o: { qty_flavor: number; qty_og: number; flavor_name: string }) => [o.qty_flavor ? `${o.qty_flavor} ${o.flavor_name}` : '', o.qty_og ? `${o.qty_og} OG` : ''].filter(Boolean).join(' + ')
 
@@ -141,8 +141,8 @@ async function ordersPage(env: Env, url: URL, flash: string) {
 <label class="field">Backup code<input name="code" maxlength="8" placeholder="only from a backup email"></label><label class="field">Note<input name="note" maxlength="200" placeholder="optional"></label><button type="submit">Add order</button></form></details>` : ''
 
   // Undo puts back exactly what was there before the last tap.
-  const u = /^(\d+)\.(pending|confirmed|completed|canceled)\.([01])$/.exec(url.searchParams.get('undo') ?? '')
-  const undo = u ? tap(Number(u[1]), back, { status: u[2], paid: u[3], undone: 1 }, 'Undo', 'small') : ''
+  const u = /^(\d+)\.(pending|confirmed|completed|canceled)\.([01])\.(\d)$/.exec(url.searchParams.get('undo') ?? '')
+  const undo = u ? tap(Number(u[1]), back, { status: u[2], paid: u[3], extra: u[4], undone: 1 }, 'Undo', 'small') : ''
 
   return page(env, 'orders', 'Orders', `${shown && !(shown.publishAt > p.now) ? walkupCard(shown, back, url.searchParams.get('walk') === '1') : ''}${await alertCard(env)}${statusCard(p, st, back)}${weekPicker(p, '/admin')}
 ${open.map((o) => { const r = p.published.find((x) => x.id === o.id); return r ? `<p class="note"><a href="/admin?drop=${o.id}">${o.n} order${o.n === 1 ? '' : 's'} from ${esc(D.liveOf(r)!.name)} week</a> not marked completed yet.</p>` : '' }).join('')}
@@ -160,20 +160,25 @@ function orderCard(r: Row, back: string, live: boolean) {
   // The test site only pretends to send, so never say "sent" there.
   const word = (s: string) => (s === 'sent' && !live ? 'practice' : s)
   const first = r.name.split(' ')[0], spot = r.stop_where === 'Pickup spot by text' ? `Pickup is ${r.bake_day_label}. I'll text you the spot and time.` : `Pickup is ${r.bake_day_label}, ${r.stop_where} ${r.stop_when}.`
-  const msg = `Hi ${first}! It's Carlos with Glazed & Confused. Your order #${r.order_no} is confirmed: ${items(r)}, $${r.total}. ${spot} Thank you!`.replace('..', '.')
+  const msg = `Hi ${first}! It's Carlos with Glazed & Confused. Your order #${r.order_no} is confirmed: ${items(r)}${r.extra_icing ? ' + extra icing' : ''}, $${r.total}. ${spot} Thank you!`.replace('..', '.')
   // "known" = you confirmed an order from this number before, so Google Voice already has a chat to open.
-  const voice = `data-voice="${esc(r.phone)}" data-text="${esc(msg)}"${r.known ? ' data-known' : ''}`
+  const voice = (text: string) => `data-voice="${esc(r.phone)}" data-text="${esc(text)}"${r.known ? ' data-known' : ''}`
+  const bye = `Hi ${first}, it's Carlos with Glazed & Confused. Your order #${r.order_no} (${items(r)}, ${r.bake_day_label}) is canceled${r.paid ? `, and I'll get your $${r.total} back to you` : ''}. Hope to catch you on the next bake!`
   const go = (status: string, label: string, cls: string, attrs = '') => tap(r.id, back, { status }, label, cls, attrs)
-  const buttons = r.status === 'pending' ? go('confirmed', 'Confirm + text', 'go', ` ${voice}`) + go('canceled', 'Cancel', 'alt')
-    : r.status === 'confirmed' ? go('completed', 'Picked up', '') + go('canceled', 'Cancel', 'alt')
-    : r.status === 'completed' ? (r.source === 'walkup' ? '' : go('confirmed', 'Not picked up yet', 'alt')) + go('canceled', r.source === 'walkup' ? 'Remove this sale' : 'Cancel', 'alt')
+  // Cancel asks first. An open order also gets a text; a picked-up one is just a fix to the books.
+  const sure = `<details class="sure"><summary class="btn alt">Cancel</summary><div><b>Are you sure you want to cancel #${esc(r.order_no)}?</b>${go('canceled', 'Yes, I\'m sure', 'danger', r.status !== 'completed' ? ` ${voice(bye)}` : '')}<button type="button" class="alt" data-keep>Keep it</button></div></details>`
+  const buttons = r.status === 'pending' ? go('confirmed', 'Confirm + text', 'go', ` ${voice(msg)}`) + sure
+    : r.status === 'confirmed' ? go('completed', 'Picked up', '') + sure
+    : r.status === 'completed' ? (r.source === 'walkup' ? go('canceled', 'Remove this sale', 'alt') : go('confirmed', 'Not picked up yet', 'alt') + sure)
     : go(r.source === 'walkup' ? 'completed' : 'pending', 'Put it back on', 'alt')
+  const open = r.source !== 'walkup' && (r.status === 'pending' || r.status === 'confirmed')
+  const icing = open ? tap(r.id, back, { extra: r.extra_icing + 1 }, `+ $${EXTRA_ICING} extra icing`, 'alt') + (r.extra_icing ? tap(r.id, back, { extra: r.extra_icing - 1 }, '&minus; Extra icing', 'alt') : '') : ''
   const state = { pending: 'Pending', confirmed: 'Confirmed', completed: r.source === 'walkup' ? 'Sold' : 'Picked up', canceled: 'Canceled' }[r.status] ?? r.status
   return `<article class="order s-${esc(r.status)}" id="o${r.id}"><div class="o-top"><div><b class="o-name">${esc(r.name)}</b> <span class="muted">#${esc(r.order_no)}</span> <span class="pill st-${esc(r.status)}">${esc(state)}</span>${r.source === 'manual' || r.source === 'backup' ? ` <span class="pill">${r.source === 'backup' ? 'from backup email' : 'by hand'}</span>` : ''}</div><b class="o-sum">$${r.total}</b></div>
-<p class="o-items">${esc(items(r))}<span class="muted"> (${r.rolls} roll${r.rolls === 1 ? '' : 's'}${r.price_note ? `. ${esc(r.price_note)}` : ''})</span></p>
+<p class="o-items">${esc(items(r))}<span class="muted"> (${r.rolls} roll${r.rolls === 1 ? '' : 's'}${r.price_note ? `. ${esc(r.price_note)}` : ''})</span>${r.extra_icing ? ` + ${r.extra_icing} extra icing <span class="muted">($${r.extra_icing * EXTRA_ICING})</span>` : ''}</p>
 ${r.customer_note ? `<p class="o-ask"><b>Special instructions:</b> ${esc(r.customer_note)}</p>` : ''}
-<div class="o-acts">${buttons}${r.status !== 'canceled' ? tap(r.id, back, { paid: r.paid ? 0 : 1 }, r.paid ? '&#10003; Paid' : 'Mark paid', r.paid ? 'paid' : 'alt') : ''}</div>
-${r.phone ? `<p class="o-contact"><b>${esc(formatPhone(r.phone))}</b> <button type="button" class="alt small" data-copy="${esc(r.phone)}">Copy number</button> <button type="button" class="alt small" data-copy="${esc(msg)}">Copy confirm text</button> <button type="button" class="alt small" data-open-voice ${voice}>Google Voice</button></p>` : ''}
+<div class="o-acts">${buttons}${r.status !== 'canceled' ? tap(r.id, back, { paid: r.paid ? 0 : 1 }, r.paid ? '&#10003; Paid' : 'Mark paid', r.paid ? 'paid' : 'alt') : ''}${icing}</div>
+${r.phone ? `<p class="o-contact"><b>${esc(formatPhone(r.phone))}</b> <button type="button" class="alt small" data-copy="${esc(r.phone)}">Copy number</button> <button type="button" class="alt small" data-copy="${esc(msg)}">Copy confirm text</button> <button type="button" class="alt small" data-open-voice ${voice(msg)}>Google Voice</button></p>` : ''}
 <form method="post" action="/admin/order" class="o-note" data-autosave><input type="hidden" name="id" value="${r.id}"><input type="hidden" name="back" value="${back}"><input name="note" value="${esc(r.admin_note ?? '')}" placeholder="Your own note (saves by itself)" maxlength="200" aria-label="Your note for #${esc(r.order_no)}"><span class="muted" role="status"></span><noscript><button type="submit">Save note</button></noscript></form>
 <p class="muted o-foot">${esc(kcFormat(r.created_at))}${r.source === 'web' ? ` <span class="pill ${esc(r.email_status)}">Email ${esc(word(r.email_status))}</span> <span class="pill ${esc(r.sms_status)}">Text ${esc(word(r.sms_status))}</span>` : ''}</p></article>`
 }
@@ -271,9 +276,9 @@ async function morePage(env: Env, flash: string) {
 async function exportCsv(env: Env, drop: number) {
   const q0 = drop ? env.DB.prepare('SELECT * FROM orders WHERE drop_id = ? ORDER BY created_at').bind(drop) : env.DB.prepare('SELECT * FROM orders ORDER BY created_at')
   const rows = (await q0.all<Row>()).results ?? []
-  const cols = ['order_no', 'created', 'status', 'paid', 'name', 'phone', 'bake_date', 'pickup', 'flavor', 'flavor_qty', 'og_qty', 'rolls', 'total', 'price_note', 'email', 'sms', 'note', 'source', 'special_instructions']
+  const cols = ['order_no', 'created', 'status', 'paid', 'name', 'phone', 'bake_date', 'pickup', 'flavor', 'flavor_qty', 'og_qty', 'rolls', 'total', 'price_note', 'email', 'sms', 'note', 'source', 'special_instructions', 'extra_icing']
   const q = (v: unknown) => { let s = String(v ?? ''); if (/^[=+\-@\t]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"` } // the ' stops spreadsheet formula tricks
-  const lines = rows.map((r) => [r.order_no, kcLocal(r.created_at), r.status, r.paid ? 'yes' : 'no', r.name, formatPhone(r.phone), r.bake_date, `${r.stop_where} ${r.stop_when}`, r.flavor_name, r.qty_flavor, r.qty_og, r.rolls, r.total, r.price_note, r.email_status, r.sms_status, r.admin_note, r.source, r.customer_note].map(q).join(','))
+  const lines = rows.map((r) => [r.order_no, kcLocal(r.created_at), r.status, r.paid ? 'yes' : 'no', r.name, formatPhone(r.phone), r.bake_date, `${r.stop_where} ${r.stop_when}`, r.flavor_name, r.qty_flavor, r.qty_og, r.rolls, r.total, r.price_note, r.email_status, r.sms_status, r.admin_note, r.source, r.customer_note, r.extra_icing].map(q).join(','))
   return new Response('\ufeff' + [cols.join(','), ...lines].join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="gc-orders-${drop ? `week-${drop}` : 'all'}-${kcDate(Date.now())}.csv"`, 'cache-control': 'no-store' } })
 }
 
@@ -333,19 +338,23 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
       const id = Number(f.get('id')), status = f.has('status') ? String(f.get('status')) : undefined, note = f.has('note') ? String(f.get('note')).slice(0, 200) : undefined
       if (status !== undefined && !STATUSES.includes(status as (typeof STATUSES)[number])) return html('Bad status', 400)
       const paid = f.has('paid') ? (f.get('paid') === '0' ? 0 : 1) : undefined
-      const was = await changeOrder(env, id, { status, paid, note })
+      const extra = f.has('extra') ? Number(f.get('extra')) : undefined
+      if (extra !== undefined && !/^\d$/.test(String(f.get('extra')))) return go(back || '/admin', 'NOT saved: 9 extra icings is the most for one order.', `#o${id}`)
+      const was = await changeOrder(env, id, { status, paid, note, extra })
       if (!was) return go(back || '/admin', 'NOT saved: that order just changed or wasn\'t found. Check it and try again.')
       const who = `#${was.order_no} ${was.name}`, moved = status !== undefined && status !== was.status
+      const iced = extra !== undefined && extra !== was.extra_icing, more = iced && extra > was.extra_icing, owes = was.total + EXTRA_ICING * ((extra ?? 0) - was.extra_icing)
       const msg = f.has('undone') ? (was.name === 'Walk-up' && status === 'canceled' ? 'Undone. That walk-up sale is off the books.' : `Undone. ${who} is back how it was.`)
         : moved && was.status === 'canceled' ? `${who} is back on. Check Inventory in case you're over your limit.`
         : moved ? `${who}: ${{ pending: 'back to pending', confirmed: 'confirmed', completed: 'picked up', canceled: 'canceled, rolls are back on sale' }[status!]}.`
+        : iced ? `${who}: extra icing ${more ? 'added' : 'taken off'}, total is now $${owes}.${was.paid ? ` Already marked paid, so ${more ? 'collect' : 'give back'} the $${EXTRA_ICING}.` : ''}`
         : paid !== undefined && paid !== was.paid ? `${who}: ${paid ? 'paid' : 'not paid'}.` : `${who} saved.`
-      const undo = !f.has('undone') && (moved || (paid !== undefined && paid !== was.paid)) ? `&undo=${id}.${was.status}.${was.paid}` : ''
+      const undo = !f.has('undone') && (moved || iced || (paid !== undefined && paid !== was.paid)) ? `&undo=${id}.${was.status}.${was.paid}.${was.extra_icing}` : ''
       return go(back || '/admin', msg, `${undo}#o${id}`)
     }
     if (path === '/admin/walkup') {
       const r = await addWalkup(env, f)
-      return go(back || '/admin', r.msg, `&walk=1${r.id ? `&undo=${r.id}.canceled.1` : ''}`)
+      return go(back || '/admin', r.msg, `&walk=1${r.id ? `&undo=${r.id}.canceled.1.0` : ''}`)
     }
     if (path === '/admin/add') return go(back || '/admin', await addOrderByHand(env, f))
     if (path === '/admin/ordering') { const on = String(f.get('open')) === '1'; await setOrderingOpen(env, on); return go(back || '/admin', on ? 'Ordering is on.' : 'Ordering is off. The website still shows your rolls, but nobody can order.') }
