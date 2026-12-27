@@ -129,3 +129,4 @@ body.gv { margin: 0; min-height: 100vh; box-sizing: border-box; }
 .gv a.btn { text-align: center; } .gv a.off { opacity: .45; } .gv-copy { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; }
 /* Room to scroll the last orders out from under the box. */
 body:has(.gv-page) main { padding-bottom: 460px; }
+.gv.back { grid-template-columns: 1fr 1fr; } .gv.back .gv-top, .gv.back .gv-num { grid-column: 1 / -1; } .gv.back .gv-msg, .gv.back .gv-status { display: none; } .gv.back .btn, .gv.back > button { padding: 10px 8px; font-size: 14px; }

@@ -45,6 +45,8 @@ const openBox = async (d, title) => {
       if (one.classList.contains('off')) { e.preventDefault(); return }
       if (copy(d.voice)) status.textContent = android ? 'Number copied after the message. Paste the number first, then get the message from the clipboard button on your keyboard.' : 'Number copied. Paste it next to "To" and press Enter. Then tap 2.'
       one.classList.add('did')
+      // Back from Google Voice: shrink, so the next order is in reach.
+      if (android) document.addEventListener('visibilitychange', () => { if (!document.hidden) host.classList.add('back') })
     }
     two.onclick = () => { if (copy(d.text)) { status.textContent = 'Message copied. Paste it, check it, send it.'; two.classList.add('did') } }
     const lock = (on) => { one.classList.toggle('off', on); one.setAttribute('aria-disabled', on); two.disabled = on }
