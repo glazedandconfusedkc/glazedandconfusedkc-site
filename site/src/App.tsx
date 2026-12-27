@@ -380,10 +380,12 @@ function loadHearts(): Record<number, boolean> {
 // The Confused Cast: one list of every flavor. Hover or tap a name to see the roll.
 // The sticker on The OG in the Confused Cast. Change the words here.
 const OG_TAG = 'Never confused. Always here.'
+const OG_ROW = { no: 0, name: 'The OG', aka: 'Brown butter glaze', month: '', build: ['Soft, from-scratch dough', 'Cinnamon', 'Toasty brown butter glaze'], src: ogPhoto }
 
 function Cast() {
   const wide = useWide()
-  const list = useMemo(() => [...cast].filter((d) => !(week.live && d.no === week.no)).reverse(), [])
+  // Newest first, ending with the roll that started it all. The OG is one of the crew, it just isn't up for a vote.
+  const list = useMemo(() => [...[...cast].filter((d) => !(week.live && d.no === week.no)).reverse().map((d) => ({ ...d, aka: d.aka ?? '', src: photo(d.photo) })), OG_ROW], [])
   const [active, setActive] = useState(list[0].no)
   const [hearts, setHearts] = useState<Record<number, boolean>>(loadHearts)
   const [burst, setBurst] = useState<number | null>(null)
@@ -405,7 +407,7 @@ function Cast() {
       </div>
       <div className="cast-body">
         <div>
-        <div className="cast-og"><img src={ogPhoto} alt="" loading="lazy" /><b className="cast-name">The OG</b><span className="cast-tag">{OG_TAG}</span></div>
+        <p className="cast-votehead" aria-hidden="true">Vote<svg viewBox="0 0 24 30"><path d="M12 2c-3 8 2 14 0 24M4 19l8 8 7-9" /></svg></p>
         <ol className="cast-list">
           {list.map((x) => {
             const on = x.no === active
@@ -420,17 +422,17 @@ function Cast() {
                     <span className="cast-name">{x.name}</span>
                     <span className="cast-aka">{x.aka}</span>
                   </button>
-                  <button type="button" className={`cast-vote${hearts[x.no] ? ' on' : ''}`} aria-pressed={!!hearts[x.no]}
+                  {x.no === 0 ? <span className="cast-tag">{OG_TAG}</span> : <button type="button" className={`cast-vote${hearts[x.no] ? ' on' : ''}`} aria-pressed={!!hearts[x.no]}
                     aria-label={hearts[x.no] ? `Voted for ${x.name}. Tap to take it back` : `Bring it back: vote for ${x.name}`} onClick={() => toggle(x.no)}>
                     {hearts[x.no] ? <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>Voted</> : 'Bring it back'}
                     {burst === x.no && <span className="burst" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ '--a': `${i * 60}deg` } as CSSProperties} />)}</span>}
-                  </button>
+                  </button>}
                 </div>
                 <AnimatePresence initial={false}>
                   {on && (
                     <motion.div className="cast-inline" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3 }}>
-                      <figure className="shot"><img src={photo(x.photo)} alt={`${x.name}, ${x.aka}`} loading="lazy" /></figure>
-                      <p><span>No. {x.no}, {x.month}</span>{x.build.join(', ')}</p>
+                      <figure className="shot"><img src={x.src} alt={`${x.name}, ${x.aka}`} loading="lazy" /></figure>
+                      <p><span>{x.no ? `No. ${x.no}, ${x.month}` : 'The original'}</span>{x.build.join(', ')}</p>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -445,11 +447,11 @@ function Cast() {
             <motion.figure key={d.no} className="shot cast-shot"
               initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -16, scale: 0.98 }}
               transition={{ type: 'spring', stiffness: 240, damping: 26 }}>
-              <img src={photo(d.photo)} alt={`${d.name}, ${d.aka}`} />
+              <img src={d.src} alt={`${d.name}, ${d.aka}`} />
             </motion.figure>
           </AnimatePresence>
           <div className="cast-card">
-            <p className="wk-kicker">No. {d.no}, {d.month}</p>
+            <p className="wk-kicker">{d.no ? `No. ${d.no}, ${d.month}` : 'The original'}</p>
             <h3>{d.name}</h3>
             <p>{d.build.join(', ')}</p>
           </div>
