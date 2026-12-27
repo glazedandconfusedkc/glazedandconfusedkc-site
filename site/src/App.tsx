@@ -76,6 +76,17 @@ function OgInfo() {
   )
 }
 
+// The next bake days. They cover every roll, so they sit outside both flavors.
+function BakeDays() {
+  if (!week.live || !week.days.length) return null
+  return (
+    <div className="bakes">
+      <p className="bakes-head"><b>Next bakes</b><span>For The OG and {week.name}</span></p>
+      <ul>{week.days.map((d) => <li key={d.label}><b>{d.label}</b><span>{d.preorderOnly ? '' : 'Pre-order or walk up. '}{d.note}</span></li>)}</ul>
+    </div>
+  )
+}
+
 // Weekly info block, shared by the desktop scene and the phone layout.
 function WeekInfo() {
   return (
@@ -85,7 +96,6 @@ function WeekInfo() {
       <p className="wk-aka">{feature.aka}. {week.live && week.blurb ? week.blurb : `${feature.build.join(', ')}.`}</p>
       {week.live ? (
         <>
-          <ul className="wk-days">{week.days.map((d) => <li key={d.label}><b>{d.label}</b><span>{d.note}</span></li>)}</ul>
           <div className="wk-buy">
             <Price p={prices.flavor} />
             <a href="#order" className="btn btn-ink">Order {week.name}</a>
@@ -123,25 +133,26 @@ function Scene() {
 
   // Final positions come from the real window size, and each text block shrinks a little if it would run off the bottom.
   // Short laptop windows (bookmarks bar + taskbar leave about 550px) are the ones that used to cut off the pickup days.
-  const stage = useRef<HTMLDivElement>(null), copy = useRef<HTMLDivElement>(null), info = useRef<HTMLDivElement>(null), cap = useRef<HTMLDivElement>(null)
-  const [g, setG] = useState({ W: 1280, H: 640, vh: 712, tf: 110, copy: 1, info: 1, cap: 1 })
+  const stage = useRef<HTMLDivElement>(null), copy = useRef<HTMLDivElement>(null), info = useRef<HTMLDivElement>(null), cap = useRef<HTMLDivElement>(null), days = useRef<HTMLDivElement>(null)
+  const [g, setG] = useState({ W: 1280, H: 570, strip: 70, vh: 712, tf: 110, copy: 1, info: 1, cap: 1 })
   useLayoutEffect(() => {
     const st = stage.current!
     const measure = () => {
-      const W = st.offsetWidth, H = st.offsetHeight
+      const W = st.offsetWidth, strip = days.current!.offsetHeight, H = st.offsetHeight - strip   // H: the room above the bake-day strip
       const tf = parseFloat(getComputedStyle(st.querySelector('.title')!).fontSize)
       const fit = (el: HTMLElement | null, top: number) => Math.min(1, (H - top - 20) / (el?.offsetHeight || 1))
-      const n = { W, H, vh: window.innerHeight, tf }
+      const n = { W, H, strip, vh: window.innerHeight, tf }
       setG({ ...n, copy: fit(copy.current, copy.current!.offsetTop), info: fit(info.current, sceneTops(n).ft), cap: fit(cap.current, sceneTops(n).og) })
     }
     measure()
     const ro = new ResizeObserver(measure)
-    for (const el of [st, copy.current!, info.current!, cap.current!]) ro.observe(el)
+    for (const el of [st, copy.current!, info.current!, cap.current!, days.current!]) ro.observe(el)
     void document.fonts?.ready.then(measure)
     return () => ro.disconnect()
   }, [])
-  const { W, H, vh, tf } = g
+  const { W, H, strip, vh, tf } = g
   const end = sceneTops(g)
+  const slapW = Math.max(120, Math.min(180, W * 0.11))
   const ftW = Math.min(W * (W < 1200 ? 0.18 : 0.225), H * 0.5), ogW = Math.min(W * (W < 1200 ? 0.14 : 0.17), H * 0.4)
   const ogX = Math.min(56, W * 0.04), infoX0 = W * 0.5 + ftW + 28
 
@@ -155,11 +166,11 @@ function Scene() {
   const copyEvents = useTransform(copyOpacity, (v: number) => (v < 0.5 ? 'none' : 'auto'))
   const ogLeft = t([W * 0.78, ogX])
   const ogTop = t([vh * 0.27, end.og])
-  const ogWidth = t([W * 0.18, ogW])
+  const ogWidth = t([Math.min(W * 0.18, (H - vh * 0.27 - 14) / 1.25), ogW])
   const ogRot = t([5, 0])
   const ftLeft = t([W * 0.56, W * 0.5])
   const ftTop = t([vh * 0.09, end.ft])
-  const ftWidth = t([W * 0.235, ftW])   // about 30% wider than The OG
+  const ftWidth = t([Math.min(W * 0.235, (H - vh * 0.09 - 30) / 1.25), ftW])   // about 30% wider than The OG
   const ftRot = t([-3, 0])
   const sticker = t([1, 0], [0.04, 0.22])
   const stickerRot = t([-12, -40], [0.04, 0.22])
@@ -187,11 +198,6 @@ function Scene() {
             <a href="#order" className="btn btn-orange">Order Your Rolls</a>
             <a href="#cast" className="lnk">Every flavor so far</a>
           </div>
-          {week.live && (
-            <ul className="hero-days" aria-label="Bake days this week">
-              {week.days.map((d) => <li key={d.label}><b>{d.label}</b><span>{d.preorderOnly ? 'Pre-order only' : 'Pre-order or walk-up'}</span></li>)}
-            </ul>
-          )}
         </motion.div>
 
         <motion.div className="slot slot-og" style={{ left: ogLeft, top: ogTop, width: ogWidth, rotate: ogRot, zIndex: 1 }}
@@ -209,14 +215,16 @@ function Scene() {
           <motion.span className="ft-tag" style={{ opacity: copyOpacity }}><small>{week.live ? (week.note || 'This week only') : 'Last week'}</small><b>{feature.name}</b><span>{feature.aka}{week.live ? `, $${prices.flavor.one}` : ''}</span></motion.span>
         </motion.div>
 
-        <motion.img src={photos.logo} alt="" className="slap" style={{ opacity: sticker, rotate: stickerRot }}
+        <motion.img src={photos.logo} alt="" className="slap" style={{ top: Math.min(vh * 0.62, H - slapW * 0.9), width: slapW, opacity: sticker, rotate: stickerRot }}
           initial={reduce ? false : { scale: 1.8 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.85 }} />
 
         <motion.div ref={info} id="week" className="scene-info" style={{ opacity: infoIn, visibility: infoVis, x: infoX, scale: g.info, left: infoX0, top: end.ft, width: Math.min(420, W - infoX0 - ogX) }}>
           <WeekInfo />
         </motion.div>
 
-        <motion.p className="cue" style={{ opacity: cue }} aria-hidden="true">Scroll<span /></motion.p>
+        <div ref={days} className="scene-days"><BakeDays /></div>
+
+        <motion.p className="cue" style={{ opacity: cue, bottom: strip + 18 }} aria-hidden="true">Scroll<span /></motion.p>
       </div>
     </section>
   )
@@ -351,6 +359,7 @@ function MobileHero() {
         <Shot src={ogPhoto} alt="The OG cinnamon roll with brown butter glaze, in its kraft box" />
         <OgInfo />
       </section>
+      <BakeDays />
     </>
   )
 }
@@ -455,11 +464,13 @@ function Chef() {
             <img src={has ? founder.portrait : photos.snapback_fr} alt={has ? founder.portraitAlt : 'Carlos holding a fresh roll in its kraft box'} loading="lazy" />
           </div>
           <figcaption>{has ? 'Carlos Perez, chef since 2009' : 'Every roll, by hand. Carlos, chef since 2009.'}</figcaption>
-          <img src={photos.mascot} alt="" className="chef-mascot" />
         </figure>
         <div className="chef-text">
           <p className="chef-kicker">Meet the founder</p>
-          <h2>The Chef Behind the Chaos</h2>
+          <div className="chef-title">
+            <img src={photos.mascot} alt="" className="chef-mascot" />
+            <h2>The Chef Behind the Chaos</h2>
+          </div>
           <p className="chef-lede">Hi, I'm Carlos Perez. Some people call me Chef, some call me Carlito, and some call me Perezoso. I'm a dad, a chef since 2009, and I learned to cook standing next to my grandmothers.</p>
           <p>Here's a confession: I'm a savory chef at heart, not a natural baker. But I had this cinnamon roll idea stuck in my head for years. One day I finally bought the molds and the yeast and went for it. We sold out, and I haven't stopped since.</p>
           <p>The name came from a family vote, and my family laughed at most of my other ideas. The Glazed is our OG, and the Confused is a new flavor every week.</p>
