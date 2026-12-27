@@ -32,7 +32,7 @@ export function useAvailability() {
   return { avail, failed }
 }
 
-export type OrderInput = { dropId: number; total: number; qtyFlavor: number; qtyOg: number; dayId: string; stopId: string; name: string; phone: string; idemKey: string; startedAt: number; company: string }
+export type OrderInput = { dropId: number; total: number; qtyFlavor: number; qtyOg: number; dayId: string; stopId: string; name: string; phone: string; note: string; idemKey: string; startedAt: number; company: string }
 export type OrderResult =
   | { ok: true; orderNo: string; rolls: number; total: number; duplicate?: boolean; fallback?: boolean; test?: boolean }
   | { ok: false; error: string; field?: string; reason?: string }

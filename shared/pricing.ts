@@ -28,6 +28,14 @@ export function mixedNote(p: Price): string {
   return `Mixed box price applied: ${parts.join(', ')}.`
 }
 
+/** The same deal for the customer, in words: which box they got and what it saves against buying the rolls separately. */
+export function mixedDeal(f: number, o: number, prices: Prices): string {
+  const p = bestPrice(f, o, prices), n = (k: number, w: string) => (k ? [k === 1 ? `Mixed ${w} box` : `${k} mixed ${w} boxes`] : [])
+  const boxes = [...n(p.mixedDozens, 'dozen'), ...n(p.mixedHalfDozens, 'half dozen')]
+  const apart = cost(f, prices.flavor) + cost(o, prices.og)
+  return boxes.length ? `${boxes.join(' + ')}: you save $${apart - p.total} (normally $${apart}).` : ''
+}
+
 /** US phone -> 10 digits, or '' if not valid. */
 export function normalizePhone(raw: string): string {
   const d = String(raw ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')

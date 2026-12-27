@@ -245,6 +245,53 @@ async function main() {
   const noauth2 = await fetch(`${BASE}/admin/hold`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `drop=1&day=${DAY.sat}&kind=other&qtyOg=5` })
   check('Set-aside and hand-add need the admin password', noauth.status === 401 && noauth2.status === 401)
 
+  // ---------- Special instructions ----------
+  const noted = await order({ qtyFlavor: 1, name: 'Nora Note', note: '  Icing on the <b>side</b>\nplease  ' })
+  const nr = sql(`SELECT id, customer_note FROM orders WHERE order_no = '${noted.orderNo}'`)[0]
+  check('Special instructions are saved, cleaned up', noted.ok && nr.customer_note === 'Icing on the b side /b please', JSON.stringify(nr))
+  check('Special instructions show on the order and in the CSV', (await (await admin('/admin')).text()).includes('Icing on the b side') && (await (await admin('/admin/export.csv')).text()).includes('Icing on the b side'))
+  await waitNotify()
+  const nmail = sql(`SELECT kind, detail FROM events WHERE detail LIKE '%${noted.orderNo}%' AND kind IN ('mock_email', 'mock_sms')`)
+  check('Alert email has the instructions, alert text says there is a note', nmail.some((e) => e.kind === 'mock_email' && e.detail.includes('Icing on the b side')) && nmail.some((e) => e.kind === 'mock_sms' && e.detail.includes('HAS A NOTE')), JSON.stringify(nmail))
+  const longNote = await order({ qtyFlavor: 1, note: 'x'.repeat(900) })
+  check('A very long note is cut at 200, and the order still goes through', longNote.ok && sql(`SELECT LENGTH(customer_note) AS n FROM orders WHERE order_no = '${longNote.orderNo}'`)[0].n === 200)
+
+  // ---------- One-tap buttons ----------
+  const tap = async (f) => { const l = (await admin('/admin/order', f)).headers.get('location'); return { undo: /undo=([\d.a-z]+)/.exec(l)?.[1], msg: decodeURIComponent(l) } }
+  const st = () => sql(`SELECT status, paid, admin_note FROM orders WHERE id = ${nr.id}`)[0]
+  await admin('/admin/order', { id: nr.id, note: 'Bring a bag' })
+  const t1 = await tap({ id: nr.id, paid: '1' }), t2 = await tap({ id: nr.id, status: 'confirmed' }), s1 = st()
+  check('Each button changes only its own thing: paid, then confirmed, note kept', s1.status === 'confirmed' && s1.paid === 1 && s1.admin_note === 'Bring a bag', JSON.stringify(s1))
+  check('Every tap offers an undo to exactly what it was', t1.undo === `${nr.id}.pending.0` && t2.undo === `${nr.id}.pending.1`, JSON.stringify([t1, t2]))
+  const upage = await (await admin(`/admin?flash=x&undo=${t2.undo}`)).text()
+  check('Undo button is on the page', upage.includes('>Undo</button>'))
+  const before = sums('sat').r
+  await tap({ id: nr.id, status: 'canceled' })
+  check('Cancel puts the roll back on sale', sums('sat').r === before - 1)
+  await tap({ id: nr.id, status: 'confirmed', paid: '1', undone: '1' })
+  check('Undo brings the order back', st().status === 'confirmed' && sums('sat').r === before)
+
+  // ---------- Walk-up sales ----------
+  sql('UPDATE holds SET released_at = 1 WHERE released_at IS NULL'); await setDay('sat', {})
+  await say('/admin/hold', { drop: 1, day: DAY.sat, kind: 'walkup', qtyFlavor: '2', qtyOg: '3' })
+  await say('/admin/hold', { drop: 1, day: DAY.sat, kind: 'walkup', qtyFlavor: '4', qtyOg: '0' })
+  const held = () => sql('SELECT SUM(qty_flavor) AS f, SUM(qty_og) AS o FROM holds WHERE released_at IS NULL')[0], w0 = sums('sat').r
+  const walk = (f) => ({ pickup: `1|${DAY.sat}|${STOP.dt}`, key: crypto.randomUUID(), how: 'cash', ...f })
+  const wk = walk({ qtyFlavor: '3', qtyOg: '3' }), w1 = await admin('/admin/walkup', wk), wl = decodeURIComponent(w1.headers.get('location'))
+  const wr = sql("SELECT * FROM orders WHERE source = 'walkup'")[0]
+  check('Walk-up sale is saved as paid and picked up at the mixed box price', wr.status === 'completed' && wr.paid === 1 && wr.total === 29 && wr.admin_note === 'Cash' && /Sold 6 for \$29, cash/.test(wl), wl)
+  check('It comes out of the set-aside walk-up rolls, not twice', held().f === 3 && held().o === 0 && sums('sat').r === w0 + 6, JSON.stringify(held()))
+  check('The same tap sent twice saves one sale', /Already saved/.test(await say('/admin/walkup', wk)) && held().f === 3 && sums('sat').r === w0 + 6)
+  await say('/admin/walkup', walk({ qtyFlavor: '3', qtyOg: '3', how: 'app' }))
+  check('Two identical sales in a row both count, extras come out of regular stock', sql("SELECT COUNT(*) AS c FROM orders WHERE source = 'walkup'")[0].c === 2 && held().f === 0 && held().o === 0)
+  await tap({ id: wr.id, status: 'canceled', paid: '1', undone: '1' }); await tap({ id: wr.id, status: 'canceled' })
+  check('Undoing a walk-up sale puts its set-aside rolls back, once', held().f === 3 && held().o === 3, JSON.stringify(held()))
+  await setDay('sat', { limit: '1' })
+  check('A walk-up over the limit is still recorded, with a warning', /Sold 1.*HEADS UP/.test(await say('/admin/walkup', walk({ qtyOg: '1' }))))
+  check('Empty walk-up sale is refused', /NOT saved/.test(await say('/admin/walkup', walk({}))))
+  check('Walk-up sales show in their own group, and no alerts go out', (await (await admin('/admin')).text()).includes('Walk-up sales:') && sql("SELECT COUNT(*) AS c FROM orders WHERE source = 'walkup' AND (email_status != 'none' OR sms_status != 'none')")[0].c === 0)
+  sql("DELETE FROM orders WHERE source = 'walkup'"); sql('UPDATE holds SET released_at = 1 WHERE released_at IS NULL'); await setDay('sat', {})
+
   // ---------- Close a day / deadline / master switch ----------
   await setDay('wed', { open: false })
   const c1 = await order({ qtyOg: 1, dayId: 'wed' })

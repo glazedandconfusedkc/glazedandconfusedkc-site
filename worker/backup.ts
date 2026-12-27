@@ -10,7 +10,7 @@ const TABLES: Record<string, { key: string; cols: string[]; page: number }> = {
   holds: { key: 'id', page: 200, cols: ['id', 'created_at', 'week_key', 'bake_day_id', 'kind', 'label', 'qty_flavor', 'qty_og', 'released_at'] },
   settings: { key: 'rowid', page: 200, cols: ['key', 'value'] },
   votes: { key: 'rowid', page: 500, cols: ['voter', 'flavor_no', 'created_at', 'ip_hash'] },
-  orders: { key: 'id', page: 200, cols: ['id', 'order_no', 'idem_key', 'created_at', 'week_key', 'flavor_no', 'flavor_name', 'bake_day_id', 'bake_day_label', 'bake_date', 'stop_id', 'stop_where', 'stop_when', 'name', 'phone', 'qty_flavor', 'qty_og', 'rolls', 'total', 'price_note', 'status', 'paid', 'admin_note', 'email_status', 'email_attempts', 'email_claimed_at', 'email_error', 'email_sent_at', 'sms_status', 'sms_attempts', 'sms_claimed_at', 'sms_error', 'sms_sent_at', 'ip_hash', 'test', 'source', 'drop_id', 'prices'] },
+  orders: { key: 'id', page: 200, cols: ['id', 'order_no', 'idem_key', 'created_at', 'week_key', 'flavor_no', 'flavor_name', 'bake_day_id', 'bake_day_label', 'bake_date', 'stop_id', 'stop_where', 'stop_when', 'name', 'phone', 'qty_flavor', 'qty_og', 'rolls', 'total', 'price_note', 'status', 'paid', 'admin_note', 'email_status', 'email_attempts', 'email_claimed_at', 'email_error', 'email_sent_at', 'sms_status', 'sms_attempts', 'sms_claimed_at', 'sms_error', 'sms_sent_at', 'ip_hash', 'test', 'source', 'drop_id', 'prices', 'customer_note', 'from_holds'] },
 }
 export const TABLE_NAMES = Object.keys(TABLES)
 

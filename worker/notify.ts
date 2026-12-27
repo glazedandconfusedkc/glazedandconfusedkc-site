@@ -7,7 +7,7 @@ export type OrderRow = {
   id: number; order_no: string; created_at: number; flavor_name: string
   bake_day_label: string; bake_date: string; stop_where: string; stop_when: string
   name: string; phone: string; qty_flavor: number; qty_og: number; rolls: number; total: number
-  price_note: string | null; status: string; test: number
+  price_note: string | null; status: string; test: number; customer_note?: string | null
 }
 
 const statusLabel = (s: string) => ({ pending: 'Awaiting confirmation', confirmed: 'Confirmed', completed: 'Completed', canceled: 'Canceled' })[s] ?? s
@@ -23,7 +23,7 @@ export function smsShort(o: OrderRow): string {
   // Everything but the name is fixed; the name gets whatever room is left in 120 characters.
   const head = `${o.test ? 'TEST ' : ''}G&C #${o.order_no} `
   const rest = ascii(`\n${what} = $${o.total}\n${o.bake_day_label}, ${spot}`)
-  const status = '\nNeeds confirm'
+  const status = `\nNeeds confirm${o.customer_note ? '. HAS A NOTE' : ''}`
   const room = Math.max(12, 120 - head.length - rest.length - status.length)
   const top = head + ascii(o.name).trim().slice(0, room)
   return top + rest.slice(0, 120 - top.length - status.length) + status   // the status line is never cut
@@ -39,7 +39,7 @@ export function smsText(o: OrderRow): string {
     `Total: ${o.rolls} roll${o.rolls === 1 ? '' : 's'} - $${o.total}`,
     `Pickup: ${o.bake_day_label}`,
     `${o.stop_where} - ${o.stop_when}`,
-    `Status: ${statusLabel(o.status)}`,
+    `Status: ${statusLabel(o.status)}${o.customer_note ? '. HAS A NOTE' : ''}`,
   ]
   return ascii(lines.join('\n')).slice(0, SMS_MAX)
 }
@@ -57,6 +57,7 @@ export function emailContent(o: OrderRow, env: Env) {
     ['Customer', o.name],
     ['Phone', formatPhone(o.phone)],
     ['Items', items.join(', ')],
+    ...(o.customer_note ? [['Special instructions', o.customer_note] as [string, string]] : []),
     ['Total rolls', String(o.rolls)],
     ['Total price', `$${o.total}${o.price_note ? ` (${o.price_note})` : ''}`],
     ['Bake day', `${o.bake_day_label} (${o.bake_date})`],

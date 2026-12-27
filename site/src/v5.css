@@ -232,6 +232,11 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .o-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .o-fields label { display: grid; gap: 6px; font-size: 14px; font-weight: 700; }
 .o-fields input { height: 50px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--cream); padding: 0 14px; font: 16px var(--body); color: var(--ink); }
+.o-fields textarea { border-radius: 14px; border: 1.5px solid var(--line); background: var(--cream); padding: 12px 14px; font: 16px/1.4 var(--body); color: var(--ink); width: 100%; resize: vertical; }
+.o-fields textarea:focus { border-color: var(--ink); outline: none; }
+.o-fields .o-wide { grid-column: 1 / -1; } .o-wide i { font-style: normal; font-weight: 400; opacity: .75; } .o-wide small { font-size: 13px; font-weight: 400; line-height: 1.4; opacity: .8; }
+.o-fine a.nowrap, .o-change a.nowrap, .o-wide small a.nowrap { white-space: nowrap; }
+.o-fine a, .o-change a, .o-wide small a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .o-fields input:focus { border-color: var(--ink); outline: none; }
 .o-send { width: 100%; margin-top: 18px; min-height: 58px; font-size: 18px; }
 .o-sent h3, .o-closed h3 { font-size: clamp(30px, 3vw, 40px); font-weight: 800; letter-spacing: -.03em; line-height: 1; max-width: 12em; }

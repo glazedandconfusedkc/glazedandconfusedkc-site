@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react'
 import './v5.css'
 import { photos } from './photos'
-import { bestPrice as sharedBest, normalizePhone } from '../../shared/pricing'
+import { bestPrice as sharedBest, mixedDeal, normalizePhone } from '../../shared/pricing'
 import { maxPerItem } from '../../shared/week'
 import { week, prices, contact, mixed, founder, isProdSite, isPreview, cast, photo, ogPhoto, dropId } from './week'
 import { useAvailability, sendOrder, sendVote, newKey } from './api'
@@ -562,6 +562,7 @@ function Order() {
   const [og, setOg] = useState(0)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
+  const [note, setNote] = useState('')
   const [company, setCompany] = useState('')        // hidden spam trap
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -592,25 +593,25 @@ function Order() {
     phone: !normalizePhone(phone) ? 'Add a valid 10-digit phone number so Carlos can text you.' : '',
   }
   const ok = Object.values(errs).every((e) => !e)
-  const deal = price.m12 || price.m6 ? `Mixed box price applied${price.m12 ? `, ${price.m12} mixed dozen` : ''}${price.m6 ? `, ${price.m6} mixed half dozen` : ''}.` : ''
+  const deal = mixedDeal(flavor, og, prices)
   const changed = !isPreview && !!avail && avail.dropId !== dropId
   // A new drop went out while this page was open. Nobody mid-order gets interrupted: they see a note instead.
   useEffect(() => {
-    if (!changed || count > 0 || done || name || phone) return
+    if (!changed || count > 0 || done || name || phone || note) return
     try { if (sessionStorage.getItem('gc-drop') === String(avail!.dropId)) return; sessionStorage.setItem('gc-drop', String(avail!.dropId)) } catch { return }
     location.reload()
   }, [changed]) // eslint-disable-line react-hooks/exhaustive-deps
   const closed = !week.live || (avail && !avail.orderingOpen) || (avail && usable.length === 0)
 
-  const reset = () => { setDone(null); setFlavor(0); setOg(0); setTried(false); setServerErr(null); idem.current = newKey(); started.current = Date.now() }
+  const reset = () => { setDone(null); setFlavor(0); setOg(0); setNote(''); setTried(false); setServerErr(null); idem.current = newKey(); started.current = Date.now() }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setTried(true); setServerErr(null)
     if (!ok || busy || !day || !stop) return
     setBusy(true)
-    const summary = [`${flavor ? `${flavor} x ${week.name}` : ''}${flavor && og ? ', ' : ''}${og ? `${og} x The OG` : ''}`, `${count} rolls, $${total}${deal ? ` (${deal})` : ''}`, `Pickup: ${day.label}, ${stop.where} ${stop.when}`].join('\n')
-    const r = await sendOrder({ dropId, total, qtyFlavor: flavor, qtyOg: og, dayId: day.id, stopId: stop.id, name: name.trim(), phone, idemKey: idem.current, startedAt: started.current, company }, summary, !!avail)
+    const summary = [`${flavor ? `${flavor} x ${week.name}` : ''}${flavor && og ? ', ' : ''}${og ? `${og} x The OG` : ''}`, `${count} rolls, $${total}${deal ? ` (${deal})` : ''}`, `Pickup: ${day.label}, ${stop.where} ${stop.when}`, ...(note.trim() ? [`Special instructions: ${note.trim()}`] : [])].join('\n')
+    const r = await sendOrder({ dropId, total, qtyFlavor: flavor, qtyOg: og, dayId: day.id, stopId: stop.id, name: name.trim(), phone, note: note.trim(), idemKey: idem.current, startedAt: started.current, company }, summary, !!avail)
     setBusy(false)
     if (r.ok) setDone(r)
     else setServerErr({ msg: r.error, field: r.field, text: r.reason === 'unreachable' ? summary : undefined, refresh: r.reason === 'changed' })
@@ -660,6 +661,7 @@ function Order() {
                 {done.duplicate && <p>We already had this order, so we didn't send it twice.</p>}
               </>
             )}
+            <p className="o-change">{done.fallback ? 'Need to change or cancel it?' : `Need to change or cancel #${done.orderNo}?`} Text Carlos at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a>{done.fallback ? '.' : ' with your order number.'}</p>
             {done.test && <p className="o-proto">Test order on the test site. Not a real order.</p>}
             <button type="button" className="btn btn-ink" onClick={reset}>Start a new order</button>
           </div>
@@ -717,6 +719,10 @@ function Order() {
                 <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" inputMode="tel" placeholder="(816) 555-0123" aria-invalid={tried && !!errs.phone} aria-describedby="err-phone" />
                 {tried && errs.phone && <span className="o-err" id="err-phone">{errs.phone}</span>}
               </label>
+              <label className="o-wide"><span>Special instructions <i>(optional)</i></span>
+                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={200} placeholder="Icing on the side, a gift, running late" aria-describedby="note-help" />
+                <small id="note-help">Carlos will tell you if he can do it when he confirms. Allergies? Text him at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> before you order.</small>
+              </label>
               <label className="o-hp" aria-hidden="true">Company<input tabIndex={-1} autoComplete="off" value={company} onChange={(e) => setCompany(e.target.value)} /></label>
             </div>
             <div className="o-total" aria-live="polite">
@@ -732,7 +738,7 @@ function Order() {
               {busy ? 'Sending…' : count === 0 ? 'Send order request' : `Send order request, $${total}`}
             </button>
             {extra && <p className="o-note"><b>Allergy note:</b> {week.name} contains {extra}.</p>}
-            <p className="o-fine">Sending this is a request. Your order is set once Carlos texts you to confirm. No card payment online.</p>
+            <p className="o-fine">Sending this is a request. Your order is set once Carlos texts you to confirm. No card payment online. Need to change or cancel? Text <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> with your order number.</p>
             <p className="o-fine o-privacy"><b>Your privacy:</b> we use your name and number only to handle your order. We don't sell them or send marketing texts. Want them removed? Text <span className="nowrap">{contact.phone}</span>.</p>
           </form>
         )}
