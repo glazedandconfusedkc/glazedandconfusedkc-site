@@ -80,9 +80,15 @@ type Row = {
   id: number; order_no: string; created_at: number; bake_date: string; bake_day_label: string; stop_where: string; stop_when: string
   name: string; phone: string; qty_flavor: number; qty_og: number; rolls: number; total: number; price_note: string | null
   status: string; paid: number; admin_note: string | null; email_status: string; sms_status: string; test: number; flavor_name: string; source: string; drop_id: number | null
-  customer_note: string | null; extra_icing: number
+  customer_note: string | null; extra_icing: number; told: string | null; paid_amount: number | null; stop_id: string
 }
 const items = (o: { qty_flavor: number; qty_og: number; flavor_name: string }) => [o.qty_flavor ? `${o.qty_flavor} ${o.flavor_name}` : '', o.qty_og ? `${o.qty_og} OG` : ''].filter(Boolean).join(' + ')
+
+/** They still need a text about where the order stands now. */
+const untold = (r: Row) => r.source !== 'walkup' && (r.status === 'confirmed' || r.status === 'canceled') && r.told !== r.status
+/** Still to collect. Below zero: he owes them. */
+const owed = (r: Row) => (r.paid ? r.total - (r.paid_amount ?? r.total) : r.total)
+const refund = (r: Row) => (r.status === 'canceled' && r.paid && r.source !== 'walkup' ? r.paid_amount ?? r.total : 0)
 
 /** Which week is on screen: ?drop=ID, or what's on the website now, or the latest one that went out. */
 async function pick(env: Env, url: URL) {
@@ -118,10 +124,18 @@ async function ordersPage(env: Env, url: URL, flash: string) {
   const p = await pick(env, url), { shown } = p
   const st = await statesFor(env, p.cur), back = `/admin${shown && shown.id !== p.cur?.id ? `?drop=${shown.id}` : ''}`
   const all = shown ? (await env.DB.prepare(`SELECT * FROM orders WHERE drop_id = ? ORDER BY week_key, stop_when, created_at`).bind(shown.id).all<Row>()).results ?? [] : []
-  const showCanceled = url.searchParams.get('all') === '1', rows = all.filter((r) => showCanceled || r.status !== 'canceled'), canceled = all.filter((r) => r.status === 'canceled').length
+  const showCanceled = url.searchParams.get('all') === '1', loose = (r: Row) => untold(r) || refund(r) > 0, rows = all.filter((r) => showCanceled || r.status !== 'canceled' || loose(r)), canceled = all.filter((r) => r.status === 'canceled' && !loose(r)).length
   const open = (await env.DB.prepare("SELECT drop_id AS id, COUNT(*) AS n FROM orders WHERE status IN ('pending', 'confirmed') AND drop_id != ? GROUP BY drop_id").bind(shown?.id ?? 0).all<{ id: number; n: number }>()).results ?? []
   const sst = shown?.id === p.cur?.id ? st : await statesFor(env, shown)
 
+  // Free to sell in person: the limit, minus every order and set-aside roll, except the ones set aside for walk-ups.
+  const kept = (await activeHolds(env, sst.days.map((d) => d.day.date))).filter((h) => h.kind === 'walkup')
+  const free = Object.fromEntries(sst.days.map((d) => {
+    const mine = kept.filter((h) => h.bake_day_id === d.day.date), f = mine.reduce((x, h) => x + h.qty_flavor, 0), o = mine.reduce((x, h) => x + h.qty_og, 0)
+    const left = (limit: number | null, used: number, held: number) => (limit == null ? null : Math.max(0, limit - used + held))
+    const all = left(d.limit, d.used.rolls, f + o), cap = (n: number | null) => (n == null || all == null ? n : Math.min(n, all))
+    return [d.day.id, { all, flavor: cap(left(d.flavorLimit, d.used.flavor, f)), og: cap(left(d.ogLimit, d.used.og, o)) }]
+  }))
   const bake = shown ? sst.days.map((d) => `<div class="card bake"><b>${esc(d.day.label)}</b><div class="bake-n">${d.used.rolls}</div><p>rolls to bake</p>
 <p class="split"><span>${esc(shown.week.flavor.name)} <b>${d.used.flavor}</b></span><span>The OG <b>${d.used.og}</b></span></p>${d.held.rolls ? `<p class="muted">Includes ${d.held.rolls} set aside.</p>` : ''}${d.remaining != null ? `<p class="muted">${d.remaining} of ${d.limit} left to sell.</p>` : ''}</div>`).join('') : ''
 
@@ -130,9 +144,14 @@ async function ordersPage(env: Env, url: URL, flash: string) {
   for (const r of rows) { const k = `${r.bake_date}|${r.stop_where}|${r.stop_when}`; groups.set(k, [...(groups.get(k) ?? []), r]) }
   const card = (r: Row) => orderCard(r, back, env.NOTIFY_MODE === 'live', url.searchParams.get('more') === String(r.id))
   const list = [...groups.values()].map((g) => {
-    const walks = g.filter((r) => r.source === 'walkup'), sold = walks.filter((r) => r.status !== 'canceled')
-    const live = g.filter((r) => r.status !== 'canceled'), sum = (k: 'rolls' | 'total') => live.reduce((a, r) => a + r[k], 0), unpaid = live.filter((r) => !r.paid).reduce((a, r) => a + r.total, 0)
-    return `<section class="stop"><h3>${esc(g[0].bake_day_label)}, ${esc(g[0].stop_where)}<span>${esc(g[0].stop_when)}</span></h3><p class="muted">${live.length} order${live.length === 1 ? '' : 's'}, ${sum('rolls')} rolls, $${sum('total')}${unpaid ? `, <b>$${unpaid} not paid yet</b>` : live.length ? ', all paid' : ''}</p>${g.filter((r) => r.source !== 'walkup').map(card).join('')}${walks.length ? `<details class="walks"><summary>Walk-up sales: ${sold.reduce((a, r) => a + r.rolls, 0)} rolls, $${sold.reduce((a, r) => a + r.total, 0)} (${sold.length} sale${sold.length === 1 ? '' : 's'})</summary>${walks.map(card).join('')}</details>` : ''}</section>`
+    const walks = g.filter((r) => r.source === 'walkup'), sold = walks.filter((r) => r.status !== 'canceled'), named = g.filter((r) => r.source !== 'walkup')
+    const done = named.filter((r) => r.status === 'completed' && !owed(r)), todo = named.filter((r) => !done.includes(r))
+    const sum = (list: Row[], f: (r: Row) => number) => list.reduce((x, r) => x + f(r), 0)
+    const waiting = named.filter((r) => r.status === 'pending'), sure = g.filter((r) => r.status === 'confirmed' || r.status === 'completed'), out = named.filter((r) => r.status === 'confirmed')
+    const inHand = sum(sure.concat(waiting), (r) => (r.paid ? r.paid_amount ?? r.total : 0)), due = sum(sure, owed)
+    return `<section class="stop" id="stop-${esc(g[0].bake_date)}-${esc(g[0].stop_id)}"><h3>${esc(g[0].bake_day_label)}, ${esc(g[0].stop_where)}<span>${esc(g[0].stop_when)}</span></h3>
+<p class="s-sum"><span><b>${sum(out, (r) => r.rolls)}</b> rolls to hand over</span><span><b>$${inHand}</b> collected</span><span${due > 0 ? ' class="due"' : ''}><b>$${Math.max(0, due)}</b> still owed</span></p>${waiting.length ? `<p class="muted">Plus ${waiting.length} order${waiting.length === 1 ? '' : 's'} waiting for your yes ($${sum(waiting, owed)}).</p>` : ''}
+${todo.map(card).join('')}${done.length ? `<details class="walks"><summary>Picked up: ${done.length} order${done.length === 1 ? '' : 's'}, ${sum(done, (r) => r.rolls)} rolls</summary>${done.map(card).join('')}</details>` : ''}${walks.length ? `<details class="walks"><summary>Walk-up sales: ${sum(sold, (r) => r.rolls)} rolls, $${sum(sold, (r) => r.total)} (${sold.length} sale${sold.length === 1 ? '' : 's'})</summary>${walks.map(card).join('')}</details>` : ''}</section>`
   }).join('')
 
   const add = shown ? `<details class="card"><summary>Add an order by hand</summary><p class="muted">For someone who texted you, or a backup email. It has to fit your limits, and repeats aren't counted twice.</p>
@@ -142,13 +161,13 @@ async function ordersPage(env: Env, url: URL, flash: string) {
 <label class="field">Backup code<input name="code" maxlength="8" placeholder="only from a backup email"></label><label class="field">Note<input name="note" maxlength="200" placeholder="optional"></label><button type="submit">Add order</button></form></details>` : ''
 
   // Undo puts back exactly what was there before the last tap.
-  const u = /^(\d+)\.(pending|confirmed|completed|canceled)\.([01])\.(\d{1,2})$/.exec(url.searchParams.get('undo') ?? '')
-  const undo = u ? tap(Number(u[1]), back, { status: u[2], paid: u[3], extra: u[4], undone: 1 }, 'Undo', 'small') : ''
+  const u = /^(\d+)\.(pending|confirmed|completed|canceled)\.([01])\.(\d{1,2})(?:\.(none|confirmed|canceled)\.(x|\d{1,4}))?$/.exec(url.searchParams.get('undo') ?? '')
+  const undo = u ? tap(Number(u[1]), back, { status: u[2], paid: u[3], extra: u[4], ...(u[5] ? { told: u[5], amount: u[6] } : {}), undone: 1 }, 'Undo', 'small') : ''
 
-  return page(env, 'orders', 'Orders', `${shown && !(shown.publishAt > p.now) ? walkupCard(shown, back, url.searchParams.get('walk') === '1') : ''}${await alertCard(env)}${statusCard(p, st, back, false)}${weekPicker(p, '/admin')}
+  return page(env, 'orders', 'Orders', `${shown && !(shown.publishAt > p.now) ? walkupCard(shown, back, url.searchParams.get('walk') === '1', free) : ''}${await alertCard(env)}${statusCard(p, st, back, false)}${weekPicker(p, '/admin')}
 ${open.map((o) => { const r = p.published.find((x) => x.id === o.id); return r ? `<p class="note"><a href="/admin?drop=${o.id}">${o.n} order${o.n === 1 ? '' : 's'} from ${esc(D.liveOf(r)!.name)} week</a> not marked completed yet.</p>` : '' }).join('')}
 ${bake ? `<h2>What to bake</h2><div class="bakes">${bake}</div>` : ''}
-<h2>Orders <span class="count">${rows.length}</span></h2>${list || `<p class="card muted">${shown ? 'No orders for this week yet.' : 'Orders show up here after your first drop goes out. Start one under Weekly drop.'}</p>`}
+<h2>Orders <span class="count">${all.filter((r) => r.status !== 'canceled').length}</span></h2>${list || `<p class="card muted">${shown ? 'No orders for this week yet.' : 'Orders show up here after your first drop goes out. Start one under Weekly drop.'}</p>`}
 ${add}<p class="links">${canceled ? `<a href="/admin?drop=${shown?.id}&all=${showCanceled ? 0 : 1}">${showCanceled ? 'Hide' : 'Show'} ${canceled} canceled</a>` : ''}</p>`, flash, undefined, undo)
 }
 
@@ -162,25 +181,33 @@ function orderCard(r: Row, back: string, live: boolean, opened: boolean) {
   const first = r.name.split(' ')[0], spot = r.stop_where === 'Pickup spot by text' ? `Pickup is ${r.bake_day_label}. I'll text you the spot and time.` : `Pickup is ${r.bake_day_label}, ${r.stop_where} ${r.stop_when}.`
   const iced = !r.extra_icing ? '' : r.rolls === 1 ? ' + extra icing' : r.extra_icing === r.rolls ? ` + extra icing on all ${r.rolls} rolls` : ` + extra icing on ${r.extra_icing} roll${r.extra_icing === 1 ? '' : 's'}`
   const msg = `Hi ${first}! It's Carlos with Glazed & Confused. Your order #${r.order_no} is confirmed: ${items(r)}${iced}, $${r.total}. ${spot} Thank you!`.replace('..', '.')
-  const voice = (text: string) => `data-voice="${esc(r.phone)}" data-who="${esc(`${r.name}, #${r.order_no}`)}" data-text="${esc(text)}"`
+  const voice = (text: string, told: string) => `data-id="${r.id}" data-back="${back}" data-told="${told}" data-voice="${esc(r.phone)}" data-who="${esc(`${r.name}, #${r.order_no}`)}" data-text="${esc(text)}"`
   const bye = `Hi ${first}, it's Carlos with Glazed & Confused. Your order #${r.order_no} (${items(r)}, ${r.bake_day_label}) is canceled${r.paid ? `, and I'll get your $${r.total} back to you` : ''}. Hope to catch you on the next bake!`
   const go = (status: string, label: string, cls: string, attrs = '') => tap(r.id, back, { status }, label, cls, attrs)
   // Cancel asks first. An open order also gets a text; a picked-up one is just a fix to the books.
-  const sure = `<details class="sure"><summary class="btn alt">Cancel</summary><div><b>Are you sure you want to cancel #${esc(r.order_no)}?</b>${go('canceled', 'Yes, I\'m sure', 'danger', r.status !== 'completed' ? ` ${voice(bye)}` : '')}<button type="button" class="alt" data-keep>Keep it</button></div></details>`
-  const walkup = r.source === 'walkup', pay = (label: string, cls: string) => tap(r.id, back, { paid: r.paid ? 0 : 1 }, label, cls)
+  const sure = `<details class="sure"><summary class="btn alt">Cancel</summary><div><b>Are you sure you want to cancel #${esc(r.order_no)}?</b>${go('canceled', 'Yes, I\'m sure', 'danger', r.status !== 'completed' ? ` ${voice(bye, 'canceled')}` : '')}<button type="button" class="alt" data-keep>Keep it</button></div></details>`
+  const walkup = r.source === 'walkup', due = owed(r), back$ = refund(r), text = untold(r)
+  const pay = (label: string, cls: string, paid = 1) => tap(r.id, back, { paid }, label, cls)
+  // Paid once, then the total changed: the button names the difference.
+  const settle = !r.paid ? 'Mark paid' : due > 0 ? `Got the other $${due}` : `Gave back $${-due}`
+  const handoff = tap(r.id, back, { status: 'completed', paid: 1 }, 'Paid + picked up', text ? 'alt' : 'go')
   // Only the next step shows on the card. Everything else waits behind More. People pay ahead or at the handoff, so an unpaid order offers both.
-  const next = r.status === 'pending' ? go('confirmed', 'Confirm + text', 'go', ` ${voice(msg)}`)
-    : r.status === 'confirmed' && !r.paid ? tap(r.id, back, { status: 'completed', paid: 1 }, 'Paid + picked up', 'go') + pay('Paid', 'alt')
-    : r.status !== 'canceled' && !r.paid ? pay(`Mark paid, $${r.total}`, 'go')
+  const next = r.status === 'pending' ? go('confirmed', 'Confirm + text', 'go', ` ${voice(msg, 'confirmed')}`)
+    : text ? tap(r.id, back, { told: r.status }, 'I sent the text', 'go')
+    : back$ ? pay(`I refunded $${back$}`, 'go', 0)
+    : r.status === 'canceled' ? ''
+    : r.status === 'confirmed' && !r.paid ? handoff + pay(settle, 'alt')
+    : due ? pay(settle, 'go')
     : r.status === 'confirmed' ? go('completed', 'Picked up', 'go') : ''
   const open = !walkup && (r.status === 'pending' || r.status === 'confirmed')
   // $1 a roll: one at a time, or every roll in one tap.
   const icing = open ? `<div class="o-icing"><b>Extra icing, $${EXTRA_ICING} a roll: ${r.extra_icing} of ${r.rolls}</b>${r.extra_icing ? tap(r.id, back, { extra: r.extra_icing - 1 }, '&minus; 1', 'alt') : ''}${r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.extra_icing + 1 }, '+ 1', 'alt') : ''}${r.rolls > 1 && r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.rolls }, `All ${r.rolls}`, 'alt') : ''}</div>` : ''
   const other = [
-    r.phone ? `<button type="button" class="alt" data-open-voice ${voice(r.status === 'canceled' ? bye : msg)}>Text again</button>` : '',
-    r.status === 'pending' && !r.paid ? pay('Paid already', 'alt') : '',
+    !r.phone ? '' : r.status === 'pending' ? `<button type="button" class="alt" data-copy="${esc(r.phone)}">Copy number</button>` : `<button type="button" class="alt" data-open-voice ${r.status === 'canceled' ? voice(bye, 'canceled') : voice(msg, 'confirmed')}>${text ? 'Open Google Voice' : 'Text again'}</button>`,
+    r.status === 'confirmed' && !r.paid && text ? handoff : '',
+    r.status === 'pending' && !r.paid || r.status === 'confirmed' && !r.paid && text ? pay('Mark paid', 'alt') : '',
     r.status === 'confirmed' && !r.paid ? go('completed', 'Picked up, not paid', 'alt') : '',
-    r.status !== 'canceled' && r.paid ? pay('Not paid', 'alt') : '',
+    r.status !== 'canceled' && r.paid ? pay('Not paid', 'alt', 0) : '',
     r.status === 'completed' && !walkup ? go('confirmed', 'Not picked up yet', 'alt') : '',
     r.status === 'canceled' ? go(walkup ? 'completed' : 'pending', 'Put it back on', 'alt') : walkup ? go('canceled', 'Remove this sale', 'alt') : sure,
   ].join('')
@@ -189,24 +216,26 @@ function orderCard(r: Row, back: string, live: boolean, opened: boolean) {
   const more = `<details class="o-more"${opened ? ' open' : ''}><summary class="btn alt">More</summary><div class="o-other">${other}</div>${icing}${r.admin_note ? '' : note}
 <p class="muted">${r.phone ? `${esc(formatPhone(r.phone))}. ` : ''}${how} ${esc(kcFormat(r.created_at))}.${r.source === 'web' ? ` Your alerts: email ${esc(word(r.email_status))}, text ${esc(word(r.sms_status))}.` : ''}</p></details>`
   const state = { pending: 'Pending', confirmed: 'Confirmed', completed: r.source === 'walkup' ? 'Sold' : 'Picked up', canceled: 'Canceled' }[r.status] ?? r.status
-  return `<article class="order s-${esc(r.status)}" id="o${r.id}"><div class="o-top"><div><b class="o-name">${esc(r.name)}</b> <span class="muted">#${esc(r.order_no)}</span> <span class="pill st-${esc(r.status)}">${esc(state)}</span>${r.paid ? ' <span class="pill sent">Paid</span>' : r.status === 'confirmed' || r.status === 'completed' ? ' <span class="pill failed">Not paid</span>' : ''}</div><b class="o-sum">$${r.total}</b></div>
+  const tag = (t: string, cls: string) => ` <span class="pill ${cls}">${t}</span>`
+  const tags = (text ? tag('Not texted', 'failed') : '') + (back$ ? tag(`Refund $${back$}`, 'failed') : r.status === 'canceled' ? '' : r.paid ? (due > 0 ? tag(`Owes $${due}`, 'failed') : due < 0 ? tag(`Give back $${-due}`, 'failed') : tag('Paid', 'sent')) : r.status === 'pending' ? '' : tag(`Owes $${due}`, 'failed'))
+  return `<article class="order s-${esc(r.status)}${text || back$ ? ' loose' : ''}" id="o${r.id}"><div class="o-top"><div><b class="o-name">${esc(r.name)}</b> <span class="muted">#${esc(r.order_no)}</span> <span class="pill st-${esc(r.status)}">${esc(state)}</span>${tags}</div><b class="o-sum">$${r.total}</b></div>
 <p class="o-items">${esc(items(r))}<span class="muted"> (${r.rolls} roll${r.rolls === 1 ? '' : 's'}${r.price_note ? `. ${esc(r.price_note)}` : ''})</span>${r.extra_icing ? ` + extra icing on ${r.extra_icing} <span class="muted">($${r.extra_icing * EXTRA_ICING})</span>` : ''}</p>
 ${r.customer_note ? `<p class="o-ask"><b>Special instructions:</b> ${esc(r.customer_note)}</p>` : ''}${r.admin_note ? note : ''}
 <div class="o-acts">${next}${more}</div></article>`
 }
 
 /** Walk-up sale, first thing on the page: rolls, where, how they paid. No name or number. */
-function walkupCard(c: D.Current, back: string, open: boolean) {
+function walkupCard(c: D.Current, back: string, open: boolean, free: Record<string, { all: number | null; flavor: number | null; og: number | null }>) {
   const fl = c.week.flavor.name, days = c.week.bakeDays, today = kcDate(Date.now()), max = 24
   const next = days.filter((d) => d.date >= today)
   const day = next.find((d) => d.date === today) ?? next.find((d) => !d.preorderOnly) ?? next[0] ?? days[days.length - 1]
   // Every total worked out here with the website's own price rules, so the button always matches what gets saved.
   const prices = Array.from({ length: max + 1 }, (_, f) => Array.from({ length: max + 1 }, (_, o) => bestPrice(f, o, c.week.prices).total))
-  const step = (name: string, label: string) => `<div class="w-row"><b>${esc(label)}</b><button type="button" class="alt" data-step="-1" aria-label="One less ${esc(label)}">&minus;</button><input type="number" inputmode="numeric" name="${name}" min="0" max="${max}" value="0" aria-label="${esc(label)}"><button type="button" class="alt" data-step="1" aria-label="One more ${esc(label)}">+</button></div>`
-  return `<details class="card walk"${open ? ' open' : ''}><summary>+ Walk-up sale</summary><form method="post" action="/admin/walkup" data-prices="${esc(JSON.stringify(prices))}"><input type="hidden" name="back" value="${back}"><input type="hidden" name="key" value="${crypto.randomUUID()}">
+  const step = (name: string, label: string) => `<div class="w-row"><b>${esc(label)}<small data-free="${name === 'qtyOg' ? 'og' : 'flavor'}"></small></b><button type="button" class="alt" data-step="-1" aria-label="One less ${esc(label)}">&minus;</button><input type="number" inputmode="numeric" name="${name}" min="0" max="${max}" value="0" aria-label="${esc(label)}"><button type="button" class="alt" data-step="1" aria-label="One more ${esc(label)}">+</button></div>`
+  return `<details class="card walk"${open ? ' open' : ''}><summary>+ Walk-up sale</summary><form method="post" action="/admin/walkup" data-prices="${esc(JSON.stringify(prices))}" data-stock="${esc(JSON.stringify(free))}"><input type="hidden" name="back" value="${back}"><input type="hidden" name="key" value="${crypto.randomUUID()}">
 ${step('qtyFlavor', fl)}${step('qtyOg', 'The OG')}
 <div class="w-spots" role="radiogroup" aria-label="Where are you selling?">${days.flatMap((d) => d.stops.map((s, i) => `<label><input type="radio" name="pickup" value="${c.id}|${esc(d.id)}|${esc(s.id)}"${d === day && i === 0 ? ' checked' : ''}><span>${esc(d.label)}<small>${esc(s.where)} ${esc(s.when)}</small></span></label>`)).join('')}</div>
-<p class="w-total" aria-live="polite"></p><div class="w-pay"><button type="submit" name="how" value="cash" class="go">Sold, cash</button><button type="submit" name="how" value="app" class="go">Sold, app</button></div>
+<p class="w-free" aria-live="polite"></p><p class="w-total" aria-live="polite"></p><div class="w-pay"><button type="submit" name="how" value="cash" class="go">Sold, cash</button><button type="submit" name="how" value="app" class="go">Sold, app</button></div>
 <p class="muted">Saves as paid and picked up. Comes out of the rolls you set aside for walk-ups first.</p></form></details>`
 }
 
@@ -228,14 +257,14 @@ async function inventoryPage(env: Env, url: URL, flash: string) {
     const mine = holds.filter((h) => h.bake_day_id === d.day.date), hid = `<input type="hidden" name="drop" value="${shown.id}"><input type="hidden" name="day" value="${esc(d.day.date)}"><input type="hidden" name="back" value="${back}">`
     const num = (n: string, l: string, v: number | null) => `<label class="field">${l}<input type="number" inputmode="numeric" name="${n}" min="0" max="500" value="${v ?? ''}" placeholder="none"></label>`
     return `<div class="card day"><div class="day-top"><h2>${esc(d.day.label)}</h2><span class="pill ${d.available ? 'sent' : 'failed'}">${d.available ? 'Taking orders' : esc(why)}</span></div>
-${d.reason === 'no_limit' ? '<p class="flash bad">Closed until you set a roll limit. Limits never carry over from another week.</p>' : ''}${over.length ? `<p class="flash bad">You are ${over.join(' and ')}. Bake more, or release some rolls.</p>` : ''}
+${d.cutoff ? `<p class="muted">Orders ${d.reason === 'cutoff' ? 'closed' : 'close'} ${esc(kcFormat(kcToUtc(d.cutoff)))}.</p>` : ''}${d.reason === 'no_limit' ? '<p class="flash bad">Closed until you set a roll limit. Limits never carry over from another week.</p>' : ''}${over.length ? `<p class="flash bad">You are ${over.join(' and ')}. Bake more, or release some rolls.</p>` : ''}
 <table><thead><tr><td></td><th>Ordered</th><th>Set aside</th><th>Limit</th><th>Left</th></tr></thead><tbody>${line(fl, d.used.flavor, d.held.flavor, d.flavorLimit, d.flavorRemaining)}${line('The OG', d.used.og, d.held.og, d.ogLimit, d.ogRemaining)}${line('All rolls', d.used.rolls, d.held.rolls, d.limit, d.remaining)}</tbody></table>
 <form method="post" action="/admin/switch" class="switches">${hid}<label class="check"><input type="checkbox" name="open"${d.open ? ' checked' : ''}> Open for orders</label><label class="check"><input type="checkbox" name="flavorSoldOut"${sst.switches[d.day.date]?.flavorSoldOut ? ' checked' : ''}> ${fl} sold out</label><label class="check"><input type="checkbox" name="ogSoldOut"${sst.switches[d.day.date]?.ogSoldOut ? ' checked' : ''}> The OG sold out</label><button type="submit">Save</button></form>
 <h3>Rolls set aside</h3>${mine.map((h) => `<form method="post" action="/admin/release" class="hold"><input type="hidden" name="id" value="${h.id}"><input type="hidden" name="back" value="${back}"><span>${esc(HOLD_KINDS[h.kind] ?? h.kind)}${h.label ? `, ${esc(h.label)}` : ''}: <b>${esc(items({ ...h, flavor_name: shown.week.flavor.name }))}</b></span><button class="alt small" type="submit">Release</button></form>`).join('') || '<p class="muted">None. Set rolls aside for coworkers, businesses and walk-ups so the website can\'t sell them.</p>'}
 <details><summary>Set rolls aside</summary><form method="post" action="/admin/hold" class="grid">${hid}<label class="field">For<select name="kind">${Object.entries(HOLD_KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label class="field">Note<input name="label" maxlength="60" placeholder="optional"></label>
 <label class="field">${fl}<input type="number" inputmode="numeric" name="qtyFlavor" min="0" max="500" placeholder="0"></label><label class="field">The OG<input type="number" inputmode="numeric" name="qtyOg" min="0" max="500" placeholder="0"></label><button type="submit">Set aside</button></form></details>
 <details${d.reason === 'no_limit' ? ' open' : ''}><summary>Change limits or deadline</summary><form method="post" action="/admin/day" class="grid">${hid}${num('flavorLimit', `${fl} limit`, d.flavorLimit)}${num('ogLimit', 'OG limit', d.ogLimit)}${num('limit', 'All rolls limit', d.limit)}
-<label class="field">Order deadline<input type="datetime-local" name="cutoff" value="${esc((d.cutoff || '').replace(' ', 'T'))}"></label><button type="submit">Save limits</button></form><p class="muted">Kansas City time. An order has to fit every limit you fill in.</p></details></div>`
+<label class="field">Order deadline<input type="datetime-local" name="cutoff" value="${esc((d.cutoff || '').replace(' ', 'T'))}"></label><button type="submit">Save limits</button></form><p class="muted">Kansas City time. Clear the deadline for 8 PM the night before. An order has to fit every limit you fill in.</p></details></div>`
   }).join('')
   return page(env, 'inventory', 'Inventory', `${statusCard(p, st, back)}${weekPicker(p, '/admin/inventory')}<div class="days">${cards}</div>`, flash)
 }
@@ -357,17 +386,22 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
         const rolls = (await env.DB.prepare('SELECT rolls FROM orders WHERE id = ?').bind(id).first<{ rolls: number }>())?.rolls ?? 0
         if (!/^\d{1,2}$/.test(String(f.get('extra'))) || extra > rolls) return go(back || '/admin', `NOT saved: extra icing goes by the roll, and this order has ${rolls}.`, `#o${id}`)
       }
-      const was = await changeOrder(env, id, { status, paid, note, extra })
+      const undone = f.has('undone'), t = String(f.get('told') ?? ''), told = ['confirmed', 'canceled'].includes(t) ? t : undone && t === 'none' ? null : undefined
+      const amt = String(f.get('amount') ?? ''), before = paid === 1 && !undone ? await env.DB.prepare('SELECT total, extra_icing FROM orders WHERE id = ?').bind(id).first<{ total: number; extra_icing: number }>() : null
+      const amount = before ? before.total + EXTRA_ICING * ((extra ?? before.extra_icing) - before.extra_icing) : undone && /^\d{1,4}$/.test(amt) ? Number(amt) : undone && amt === 'x' ? null : undefined
+      const was = await changeOrder(env, id, { status, paid, note, extra, told, amount })
       if (!was) return go(back || '/admin', 'NOT saved: that order just changed or wasn\'t found. Check it and try again.')
       const who = `#${was.order_no} ${was.name}`, moved = status !== undefined && status !== was.status
-      const iced = extra !== undefined && extra !== was.extra_icing, more = iced && extra > was.extra_icing, owes = was.total + EXTRA_ICING * ((extra ?? 0) - was.extra_icing)
+      const iced = extra !== undefined && extra !== was.extra_icing, settled = !!was.paid && amount !== undefined && amount !== (was.paid_amount ?? was.total), said = told !== undefined && told !== was.told, more = iced && extra > was.extra_icing, owes = was.total + EXTRA_ICING * ((extra ?? 0) - was.extra_icing)
       const msg = f.has('undone') ? (was.name === 'Walk-up' && status === 'canceled' ? 'Undone. That walk-up sale is off the books.' : `Undone. ${who} is back how it was.`)
         : moved && was.status === 'canceled' ? `${who} is back on. Check Inventory in case you're over your limit.`
         : moved ? `${who}: ${{ pending: 'back to pending', confirmed: 'confirmed', completed: paid && !was.paid ? 'paid and picked up' : 'picked up', canceled: 'canceled, rolls are back on sale' }[status!]}.`
+        : told && told !== was.told ? `${who}: text sent.`
         : iced ? `${who}: extra icing ${more ? 'added' : 'taken off'}, total is now $${owes}.${was.paid ? ` Already marked paid, so ${more ? 'collect' : 'give back'} the $${EXTRA_ICING * Math.abs(extra! - was.extra_icing)}.` : ''}`
-        : paid !== undefined && paid !== was.paid ? `${who}: ${paid ? 'paid' : 'not paid'}.` : `${who} saved.`
-      const undo = !f.has('undone') && (moved || iced || (paid !== undefined && paid !== was.paid)) ? `&undo=${id}.${was.status}.${was.paid}.${was.extra_icing}` : ''
-      return go(back || '/admin', msg, `${undo}${extra !== undefined ? `&more=${id}` : ''}#o${id}`)
+        : paid !== undefined && paid !== was.paid ? `${who}: ${paid ? 'paid' : was.status === 'canceled' ? 'refunded' : 'not paid'}.`
+        : settled ? `${who}: all settled up.` : `${who} saved.`
+      const undo = !undone && (moved || iced || settled || said || (paid !== undefined && paid !== was.paid)) ? `&undo=${id}.${was.status}.${was.paid}.${was.extra_icing}${settled || said ? `.${was.told ?? 'none'}.${was.paid_amount ?? 'x'}` : ''}` : ''
+      return go(back || '/admin', msg, `${undo}${extra !== undefined ? `&more=${id}` : ''}#${status === 'completed' && moved ? `stop-${was.bake_date}-${was.stop_id}` : `o${id}`}`)
     }
     if (path === '/admin/walkup') {
       const r = await addWalkup(env, f)

@@ -302,6 +302,38 @@ async function main() {
   const cpage = await (await admin('/admin')).text()
   check('Cancel asks first, and has a cancel text ready with the refund if paid', cpage.includes(`Are you sure you want to cancel #${noted.orderNo}?`) && /is canceled, and I(&#39;|&#x27;|')ll get your \$6 back/.test(cpage))
 
+  // ---------- Texts, refunds and what's still owed ----------
+  await order({ qtyOg: 2, name: 'Robin Vale', phone: '8165550171' })
+  const rv = () => sql("SELECT id, status, paid, told, paid_amount, total, extra_icing FROM orders WHERE name = 'Robin Vale'")[0], rid = rv().id
+  const cardOf = async (id) => ((await (await admin('/admin')).text()).split(`id="o${id}"`)[1] ?? '').split('</article>')[0]
+  const undoOf = (u) => { const [id, status, paid, extra, told, amount] = u.split('.'); return { id, status, paid, extra, ...(told ? { told, amount } : {}), undone: '1' } }
+  await tap({ id: rid, status: 'confirmed' })
+  let rc = await cardOf(rid)
+  check('Confirmed but not texted: tagged, and Text sent is the next button', rc.includes('Not texted') && /o-acts"><form[^>]*>.*?I sent the text<\/button>/s.test(rc), rc.slice(0, 600))
+  const ts = await tap({ id: rid, told: 'confirmed' }); rc = await cardOf(rid)
+  check('Text sent clears the tag, then paying is next', rv().told === 'confirmed' && !rc.includes('Not texted') && /o-acts"><form[^>]*>.*?Paid \+ picked up<\/button>/s.test(rc) && rc.includes('Owes $10'))
+  await tap(undoOf(ts.undo))
+  check('Undo of Text sent brings the reminder back', rv().told === null && (await cardOf(rid)).includes('Not texted'), ts.undo)
+  await tap({ id: rid, told: 'confirmed' }); await tap({ id: rid, paid: '1' }); await tap({ id: rid, extra: '2' })
+  check('Icing added after they paid shows only the difference', (await cardOf(rid)).includes('Owes $2') && (await cardOf(rid)).includes('Got the other $2') && rv().total === 12)
+  const st2 = await tap({ id: rid, paid: '1' })
+  check('Collecting the difference settles it, and Undo brings it back', rv().paid_amount === 12 && !(await cardOf(rid)).includes('Owes') && (await tap(undoOf(st2.undo))) && rv().paid_amount === 10, st2.undo)
+  await tap({ id: rid, paid: '1' })
+  const cx = await tap({ id: rid, status: 'canceled' }); rc = await cardOf(rid)
+  check('Canceling a paid order stays on the list until they are texted and refunded', rc.includes('Not texted') && rc.includes('Refund $12'))
+  await tap(undoOf(cx.undo))
+  check('Undo a cancel before texting: nothing left to tell them', !(await cardOf(rid)).includes('Not texted'))
+  await tap({ id: rid, status: 'canceled' }); await tap({ id: rid, told: 'canceled' })
+  check('After the text, the refund is the next button', /o-acts"><form[^>]*>.*?I refunded \$12<\/button>/s.test(await cardOf(rid)))
+  await tap({ id: rid, paid: '0' })
+  check('Refunded: the order leaves the list', (await cardOf(rid)) === '' && rv().paid === 0)
+  await tap({ id: rid, status: 'confirmed', paid: '0', extra: '2', undone: '1' })
+  check('Back on after they were told it was canceled: they need a new text', (await cardOf(rid)).includes('Not texted'))
+  await tap({ id: rid, told: 'confirmed' })
+  const pu = await tap({ id: rid, status: 'completed', paid: '1' })
+  check('Picked up orders move to their own folded list', /Picked up: \d+ order/.test((await (await admin('/admin')).text())) && /#stop-/.test(pu.msg), pu.msg)
+  await tap({ id: rid, status: 'canceled', paid: '0' }); await tap({ id: rid, told: 'canceled' })
+
   // ---------- Walk-up sales ----------
   sql('UPDATE holds SET released_at = 1 WHERE released_at IS NULL'); await setDay('sat', {})
   await say('/admin/hold', { drop: 1, day: DAY.sat, kind: 'walkup', qtyFlavor: '2', qtyOg: '3' })
@@ -330,6 +362,8 @@ async function main() {
   await setDay('wed', { cutoff: '2026-01-01T12:00' })
   const c2 = await order({ qtyOg: 1, dayId: 'wed' })
   check('Past order deadline refuses orders', !c2.ok && c2.reason === 'cutoff')
+  await setDay('wed', { cutoff: '' })
+  check('No deadline typed in: orders close at 8 PM the night before', /Orders closed? Tue, Dec 29, 8:00\sPM/.test(await (await admin('/admin/inventory')).text()))
   await setDay('wed', { cutoff: '2099-01-01T12:00' })
   const c3 = await order({ qtyOg: 1, dayId: 'wed', stopId: 'text' })
   check('Future deadline still accepts orders', c3.ok)

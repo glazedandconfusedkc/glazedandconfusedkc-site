@@ -109,9 +109,9 @@ export async function addWalkup(env: Env, f: FormData): Promise<{ id?: number; m
   return { id: r.id, msg: `Sold ${qf + qo} for $${r.price.total}, ${how.toLowerCase()}.${over > 0 ? ` HEADS UP: that's ${over} over your limit for ${ds.day.label}. Make sure the pre-orders are still covered.` : ''}` }
 }
 
-/** Change an order's status, paid mark, note or cups of extra icing (which moves the total). Canceling a walk-up sale puts its set-aside rolls back. */
-export async function changeOrder(env: Env, id: number, to: { status?: string; paid?: number; note?: string; extra?: number }) {
-  const was = await env.DB.prepare('SELECT status, paid, order_no, name, from_holds, extra_icing, total FROM orders WHERE id = ?').bind(id).first<{ status: string; paid: number; order_no: string; name: string; from_holds: string | null; extra_icing: number; total: number }>()
+/** Change an order's status, paid mark, note, what the customer was told, or cups of extra icing (which moves the total). Canceling a walk-up sale puts its set-aside rolls back. */
+export async function changeOrder(env: Env, id: number, to: { status?: string; paid?: number; note?: string; extra?: number; told?: string | null; amount?: number | null }) {
+  const was = await env.DB.prepare('SELECT status, paid, order_no, name, from_holds, extra_icing, total, told, paid_amount, bake_date, stop_id FROM orders WHERE id = ?').bind(id).first<{ told: string | null; paid_amount: number | null; bake_date: string; stop_id: string; status: string; paid: number; order_no: string; name: string; from_holds: string | null; extra_icing: number; total: number }>()
   if (!was) return null
   const status = to.status ?? was.status, sign = status === was.status ? 0 : status === 'canceled' ? 1 : was.status === 'canceled' ? -1 : 0
   const extra = to.extra ?? was.extra_icing
@@ -119,8 +119,9 @@ export async function changeOrder(env: Env, id: number, to: { status?: string; p
   // Every line checks the old status, so a double tap changes nothing and the rolls move only once.
   const res = await env.DB.batch([
     ...taken.map(([h, f, o]) => env.DB.prepare('UPDATE holds SET qty_flavor = MAX(0, qty_flavor + ?), qty_og = MAX(0, qty_og + ?) WHERE id = ? AND released_at IS NULL AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND status = ?)').bind(sign * f, sign * o, h, id, was.status)),
-    env.DB.prepare('UPDATE orders SET status = ?, paid = COALESCE(?, paid), admin_note = COALESCE(?, admin_note), total = total + ? * (? - extra_icing), extra_icing = ? WHERE id = ? AND status = ? AND extra_icing = ?')
-      .bind(status, to.paid ?? null, to.note ?? null, EXTRA_ICING, extra, extra, id, was.status, was.extra_icing),
+    env.DB.prepare(`UPDATE orders SET status = ?, paid = COALESCE(?, paid), admin_note = COALESCE(?, admin_note), told = CASE WHEN ? THEN ? ELSE told END, paid_amount = CASE WHEN ? THEN ? ELSE paid_amount END,
+        total = total + ? * (? - extra_icing), extra_icing = ? WHERE id = ? AND status = ? AND extra_icing = ?`)
+      .bind(status, to.paid ?? null, to.note ?? null, to.told !== undefined ? 1 : 0, to.told ?? null, to.amount !== undefined ? 1 : 0, to.amount ?? null, EXTRA_ICING, extra, extra, id, was.status, was.extra_icing),
   ])
   return res[res.length - 1].meta.changes ? was : null
 }

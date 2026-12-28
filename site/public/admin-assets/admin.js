@@ -44,15 +44,24 @@ const openBox = async (d, title) => {
     one.onclick = (e) => {
       if (one.classList.contains('off')) { e.preventDefault(); return }
       if (copy(d.voice)) status.textContent = android ? 'Number copied after the message. Paste the number first, then get the message from the clipboard button on your keyboard.' : 'Number copied. Paste it next to "To" and press Enter. Then tap 2.'
-      one.classList.add('did')
+      one.classList.add('did'); sent.hidden = false
       // Back from Google Voice: shrink, so the next order is in reach.
       if (android) document.addEventListener('visibilitychange', () => { if (!document.hidden) host.classList.add('back') })
     }
     two.onclick = () => { if (copy(d.text)) { status.textContent = 'Message copied. Paste it, check it, send it.'; two.classList.add('did') } }
+    // Saves "they got the text" and closes the box. Shows up once he has opened Google Voice.
+    const sent = make(doc, 'button', { type: 'button', className: 'go gv-sent', hidden: true }, android ? 'I sent the text' : '3. I sent the text')
+    sent.onclick = async () => {
+      sent.disabled = true
+      const r = await post('/admin/order', new URLSearchParams({ id: d.id, back: d.back, told: d.told }))
+      if (!r.ok) { sent.disabled = false; status.textContent = r.msg; status.classList.add('bad'); host.classList.remove('back'); return }
+      closeBox()
+      try { await refresh(r.to) } catch { flash(`${r.msg} Reload the page to see it.`) }
+    }
     const lock = (on) => { one.classList.toggle('off', on); one.setAttribute('aria-disabled', on); two.disabled = on }
     lock(true)
     const done = make(doc, 'button', { type: 'button', className: 'alt small', onclick: closeBox }, 'Close')
-    host.append(make(doc, 'div', { className: 'gv-top' }, make(doc, 'b', {}, title), done), make(doc, 'p', { className: 'gv-num' }, `${d.who}: `, make(doc, 'b', {}, pretty(d.voice))), one, two, status, make(doc, 'p', { className: 'gv-msg' }, d.text))
+    host.append(make(doc, 'div', { className: 'gv-top' }, make(doc, 'b', {}, title), done), make(doc, 'p', { className: 'gv-num' }, `${d.who}: `, make(doc, 'b', {}, pretty(d.voice))), one, two, sent, status, make(doc, 'p', { className: 'gv-msg' }, d.text))
     status.textContent = 'Saving…'
     return {
       ready: () => { lock(false); status.textContent = !android ? 'Ready. Start with 1.' : got ? 'Message copied. Tap 1 to copy the number too and open Google Voice.' : 'Tap "Copy message again" first, then 1.' },
@@ -82,9 +91,10 @@ document.addEventListener('click', async (e) => {
   if (b) (await openBox(b.dataset, 'Text the customer')).ready()
 })
 // Save a form in the background. keepalive: it still goes through if the phone switches to another app.
-const save = async (f) => {
+const save = (f) => post(f.action, new URLSearchParams(new FormData(f)))
+const post = async (url, body) => {
   try {
-    const r = await fetch(f.action, { method: 'POST', headers: { 'x-background': '1' }, body: new URLSearchParams(new FormData(f)), keepalive: true })
+    const r = await fetch(url, { method: 'POST', headers: { 'x-background': '1' }, body, keepalive: true })
     if (r.status === 401) return { ok: false, msg: 'NOT saved: you were signed out. Reload the page, sign in and try again.' }
     return await r.json()
   } catch { return { ok: false, msg: 'NOT saved: no connection. Try again before you send the text.' } }
@@ -94,7 +104,7 @@ const refresh = async (to) => {
   const u = new URL(to, location.href), r = await fetch(u), next = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('main')
   if (!r.ok || !next?.querySelector('.order, .flash')) throw new Error('no page')
   const walkNow = document.querySelector('main .walk'), walkNew = next.querySelector('.walk')
-  if (walkNow && walkNew) walkNew.replaceWith(walkNow)
+  if (walkNow && walkNew) { walkNow.querySelector('form').dataset.stock = walkNew.querySelector('form').dataset.stock; walkNew.replaceWith(walkNow); walkNow.querySelector('form').dispatchEvent(new Event('input')) }
   document.querySelector('main').replaceChildren(...next.childNodes)
 }
 // Confirm (or a cancel he said yes to): one tap saves it and opens the box with the number and the text.
@@ -128,6 +138,12 @@ if (walk) {
   const prices = JSON.parse(walk.dataset.prices), qty = ['qtyFlavor', 'qtyOg'].map((k) => walk.elements[k]), total = walk.querySelector('.w-total'), max = prices.length - 1
   const show = () => {
     const [f, o] = qty.map((i) => Math.min(max, Math.max(0, Math.floor(Number(i.value) || 0)))), n = f + o
+    // Rolls nobody has ordered or set aside, for the bake day that's picked.
+    const free = JSON.parse(walk.dataset.stock)[walk.elements.pickup.value.split('|')[1]] ?? {}, over = (have, want) => have != null && want > have
+    walk.querySelectorAll('[data-free]').forEach((x) => { const have = free[x.dataset.free]; x.textContent = have == null ? '' : `${have} free`; x.classList.toggle('red', over(have, x.dataset.free === 'og' ? o : f)) })
+    const line = walk.querySelector('.w-free'), bad = over(free.all, n) || over(free.flavor, f) || over(free.og, o)
+    line.textContent = bad ? 'Careful: that cuts into rolls people already ordered.' : free.all == null ? '' : `${free.all} roll${free.all === 1 ? '' : 's'} free to sell after pre-orders`
+    line.classList.toggle('red', bad)
     total.textContent = n ? `${n} roll${n === 1 ? '' : 's'}: $${prices[f][o]}` : 'Tap + to add rolls'
     walk.querySelectorAll('.w-pay button').forEach((b) => { b.disabled = !n })
   }
@@ -140,7 +156,7 @@ if (walk) {
   // Stay at the stop you sold from last.
   const spots = [...walk.querySelectorAll('[name=pickup]')], last = (() => { try { return sessionStorage.getItem('gc-spot') } catch { return null } })()
   const was = spots.find((s) => s.value === last); if (was) was.checked = true
-  walk.addEventListener('change', (e) => { if (e.target.name === 'pickup') try { sessionStorage.setItem('gc-spot', e.target.value) } catch { /* not kept */ } })
+  walk.addEventListener('change', (e) => { if (e.target.name === 'pickup') { try { sessionStorage.setItem('gc-spot', e.target.value) } catch { /* not kept */ } show() } })
   show()
 }
 

@@ -14,7 +14,7 @@ export type DropDay = {
   byText: boolean                   // true = "Carlos texts you the spot and time"
   stops: { where: string; when: string }[]
   limits: DayLimits                 // belongs to this date only; a new week always starts blank
-  cutoff: string                    // optional pre-order deadline, '' = none
+  cutoff: string                    // order deadline, '' = 8 PM the night before
 }
 export type DropData = {
   flavorNo: number | null           // number in the Confused Cast; null = a brand-new flavor
@@ -58,6 +58,12 @@ export const dayLabel = (date: string) => {
   const [y, m, d] = date.split('-').map(Number)
   return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(Date.UTC(y, m - 1, d)))
 }
+/** No deadline typed in: orders close at 8 PM the night before, so nobody orders after the pickup has passed. */
+export const deadlineOf = (d: { date: string; cutoff: string }) => {
+  if (d.cutoff || !d.date) return d.cutoff
+  const x = new Date(`${d.date}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1)
+  return `${x.toISOString().slice(0, 10)} 20:00`
+}
 export const closesAt = (d: DropData) => d.closes || (d.days.length ? `${[...d.days].map((x) => x.date).sort().pop()} 15:00` : '')
 
 export function toWeek(d: DropData, no: number): Week {
@@ -69,7 +75,7 @@ export function toWeek(d: DropData, no: number): Week {
       const stops: Stop[] = x.byText ? [{ id: 'text', where: 'Pickup spot by text', when: 'Time set by text' }]
         : x.stops.map((s) => ({ id: slug(`${s.where} ${s.when}`), where: s.where, when: s.when }))
       const spots = x.byText ? 'Spot and time by text.' : `${stops.map((s) => `${s.where} ${s.when}`).join(' or ')}.`
-      return { id: x.date, date: x.date, label: dayLabel(x.date), note: `${x.preorderOnly ? 'Pre-order only. ' : ''}${spots}`.replace(/\.\.$/, '.'), preorderOnly: x.preorderOnly, stops, limits: x.limits, cutoff: x.cutoff }
+      return { id: x.date, date: x.date, label: dayLabel(x.date), note: `${x.preorderOnly ? 'Pre-order only. ' : ''}${spots}`.replace(/\.\.$/, '.'), preorderOnly: x.preorderOnly, stops, limits: x.limits, cutoff: deadlineOf(x) }
     }),
   }
 }
@@ -131,7 +137,7 @@ export function checkDrop(d: DropData, o: { now: number; goesOut: number; alread
     if (new Set(x.stops.map((s) => slug(`${s.where} ${s.when}`))).size !== x.stops.length) add('days', `${who}: the same pickup spot is listed twice.`)
     if (!hasLimit(x.limits)) add('days', `${who}: set how many rolls you're baking. Limits never carry over.`)
     if (x.cutoff && kcToUtc(x.cutoff) > kcToUtc(`${x.date} 23:59`)) add('days', `${who}: the order deadline is after the bake day.`)
-    if (!o.alreadyLive && x.cutoff && kcToUtc(x.cutoff) <= o.goesOut) add('days', `${who}: the order deadline is before the drop goes out.`)
+    if (!o.alreadyLive && kcToUtc(deadlineOf(x)) <= o.goesOut) add('days', x.cutoff ? `${who}: the order deadline is before the drop goes out.` : `${who}: orders close at 8 PM the night before, and that's before the drop goes out. Set a later order deadline.`)
   })
   const ends = kcToUtc(closesAt(d))
   if (d.days.length && d.days.every((x) => x.date)) {
