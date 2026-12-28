@@ -8,9 +8,13 @@ export const EXTRA_ICING = 1
 
 export type Price = { total: number; mixedDozens: number; mixedHalfDozens: number }
 
+/** A week when the flavor costs the same as The OG: any mix of rolls counts together (4 + 2 is six), and mixed box prices don't apply. */
+export const onePrice = ({ flavor, og }: Prices) => flavor.one === og.one && flavor.six === og.six && flavor.twelve === og.twelve
+
 /** Cheapest valid total for f flavor rolls + o OG rolls, using even-split mixed boxes (6+6, 3+3) when they help. */
 export function bestPrice(f: number, o: number, prices: Prices): Price {
   const { mixed } = prices
+  if (onePrice(prices)) return { total: cost(f + o, prices.og), mixedDozens: 0, mixedHalfDozens: 0 }
   let best: Price = { total: cost(f, prices.flavor) + cost(o, prices.og), mixedDozens: 0, mixedHalfDozens: 0 }
   const both = Math.min(f, o)
   for (let a = 0; a * 6 <= both; a++) {

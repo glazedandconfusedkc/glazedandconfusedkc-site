@@ -1,6 +1,6 @@
 // Unit checks that don't need the server: KC time + daylight saving, schedule phases, pricing.
 import { kcToUtc, kcFormat } from '../shared/time'
-import { bestPrice, normalizePhone } from '../shared/pricing'
+import { bestPrice, mixedDeal, mixedNote, normalizePhone } from '../shared/pricing'
 import { dayStates, loadSettings } from '../worker/availability'
 import { nameKey } from '../worker/drops'
 import { DEFAULT_PRICES, PALETTE, byLabel, cleanDrop, checkDrop, emptyDrop, toWeek, type DropData, type Prices } from '../shared/week'
@@ -54,6 +54,9 @@ while (tried < 40 && !odd) {
   tried++; odd = wrong(P)
 }
 check('Still the cheapest with 40 random price lists the editor would accept', !odd, odd)
+const five: Prices = { ...DEFAULT_PRICES, flavor: { ...DEFAULT_PRICES.og } }
+const five$ = (f: number, o: number) => bestPrice(f, o, five).total
+check('Flavor at $5: any mix counts together, no mixed box price', five$(1, 0) === 5 && five$(1, 1) === 10 && five$(3, 3) === 25 && five$(4, 2) === 25 && five$(6, 6) === 48 && five$(4, 8) === 48 && five$(5, 8) === 53 && five$(20, 28) === 192 && !mixedDeal(6, 6, five) && !mixedNote(bestPrice(6, 6, five)))
 check('Mixed box only used with an even split available', bestPrice(6, 0, DEFAULT_PRICES).mixedHalfDozens === 0 && bestPrice(3, 3, DEFAULT_PRICES).mixedHalfDozens === 1)
 
 check('Move the bake day and "Order by" moves too', byLabel(toWeek({ ...drop, days: [day('2027-01-09')] }, 10).bakeDays[0].cutoff) === 'Fri, Jan 8, 8 PM' && byLabel(toWeek({ ...drop, days: [day('2027-01-01')] }, 10).bakeDays[0].cutoff) === 'Thu, Dec 31, 8 PM')

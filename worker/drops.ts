@@ -1,7 +1,8 @@
 // Weekly drops: drafts, publishing, scheduling, undo, and the Confused Cast.
 import type { Env } from './env'
-import { toWeek, cleanDrop, checkDrop, emptyDrop, dayLabel, hasLimit, PALETTE, type DropData, type DropDay, type Week } from '../shared/week'
+import { toWeek, cleanDrop, checkDrop, emptyDrop, dayLabel, hasLimit, PALETTE, DEFAULT_PRICES, type DropData, type DropDay, type Week } from '../shared/week'
 import { kcToUtc, kcFormat, kcDate } from '../shared/time'
+import { onePrice } from '../shared/pricing'
 import type { CastFlavor } from '../shared/flavors'
 import { logEvent } from './util'
 
@@ -56,7 +57,7 @@ function distance(a: string, b: string) {
 export type Result = { ok: true; msg: string; id?: number; rev?: number } | { ok: false; errors?: { at: string; msg: string }[]; warnings?: string[]; error?: string }
 const STALE: Result = { ok: false, error: 'This drop was changed somewhere else (another tab or your phone). Reload the page, then make your change again.' }
 
-/** Next week's drop: keeps prices, the OG photo and pickup spots. Never keeps limits, deadlines, flavor or photo. */
+/** Next week's drop: keeps prices (a one-week $5 flavor goes back to the usual flavor price), the OG photo and pickup spots. Never keeps limits, deadlines, flavor or photo. */
 export async function newDrop(env: Env, fromId?: number): Promise<number> {
   const now = Date.now(), today = kcDate(now)
   const latest = await env.DB.prepare('SELECT * FROM drops WHERE live IS NOT NULL ORDER BY publish_at DESC, id DESC LIMIT 1').first<DropRow>()
@@ -64,6 +65,11 @@ export async function newDrop(env: Env, fromId?: number): Promise<number> {
   const d = emptyDrop(), last = latest ? liveOf(latest)! : null
   if (last) {
     d.prices = last.prices; d.ogPhoto = last.ogPhoto
+    if (onePrice(last.prices)) {
+      const past = (await env.DB.prepare('SELECT * FROM drops WHERE live IS NOT NULL ORDER BY publish_at DESC, id DESC LIMIT 12').all<DropRow>()).results ?? []
+      const usual = past.map((x) => liveOf(x)!.prices).find((p) => !onePrice(p)) ?? DEFAULT_PRICES
+      d.prices = { flavor: usual.flavor, og: last.prices.og, mixed: usual.mixed }
+    }
     const lastDate = last.days.map((x) => x.date).sort().pop() ?? today
     d.days = last.days.map((x): DropDay => {
       let date = x.date
@@ -158,7 +164,7 @@ export async function publish(env: Env, id: number, rev: number, when: string, c
     for (const x of wk.bakeDays) { const r = orders.filter((o) => o.bake_date === x.date).reduce((a, o) => a + o.rolls, 0); if (x.limits.all != null && r > x.limits.all) warnings.push(`${x.label} already has ${r} rolls ordered, more than the ${x.limits.all} you entered.`) }
   }
   const ref = before ?? (cur ? liveOf(cur) : null)
-  if (ref && JSON.stringify(ref.prices) !== JSON.stringify(d.prices)) warnings.push(`Prices changed: flavor $${ref.prices.flavor.one}/$${ref.prices.flavor.six}/$${ref.prices.flavor.twelve} is now $${d.prices.flavor.one}/$${d.prices.flavor.six}/$${d.prices.flavor.twelve}. OG $${ref.prices.og.one}/$${ref.prices.og.six}/$${ref.prices.og.twelve} is now $${d.prices.og.one}/$${d.prices.og.six}/$${d.prices.og.twelve}. Mixed $${ref.prices.mixed.six}/$${ref.prices.mixed.twelve} is now $${d.prices.mixed.six}/$${d.prices.mixed.twelve}.`)
+  if (ref && JSON.stringify(ref.prices) !== JSON.stringify(d.prices)) warnings.push(`Prices changed: flavor $${ref.prices.flavor.one}/$${ref.prices.flavor.six}/$${ref.prices.flavor.twelve} is now $${d.prices.flavor.one}/$${d.prices.flavor.six}/$${d.prices.flavor.twelve}. OG $${ref.prices.og.one}/$${ref.prices.og.six}/$${ref.prices.og.twelve} is now $${d.prices.og.one}/$${d.prices.og.six}/$${d.prices.og.twelve}. ${onePrice(d.prices) ? 'Same price for both, so any 6 or 12 counts as a box and the mixed box price is off.' : `Mixed $${ref.prices.mixed.six}/$${ref.prices.mixed.twelve} is now $${d.prices.mixed.six}/$${d.prices.mixed.twelve}.`}`)
   if (warnings.length && !confirm) return { ok: false, warnings }
 
   // Save it all in one go.

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react'
 import './v5.css'
 import { photos } from './photos'
-import { EXTRA_ICING, bestPrice as sharedBest, mixedDeal, normalizePhone } from '../../shared/pricing'
+import { EXTRA_ICING, bestPrice as sharedBest, mixedDeal, normalizePhone, onePrice } from '../../shared/pricing'
 import { byLabel, maxPerItem } from '../../shared/week'
 import { week, prices, contact, mixed, founder, isProdSite, isPreview, cast, photo, ogPhoto, dropId } from './week'
 import { useAvailability, sendOrder, sendVote, newKey, type Receipt } from './api'
@@ -683,7 +683,9 @@ function Order() {
         <dl className="price-list">
           <div><dt>Confused flavor</dt><dd>${prices.flavor.one} / ${prices.flavor.six} for 6 / ${prices.flavor.twelve} for 12</dd></div>
           <div><dt>The OG</dt><dd>${prices.og.one} / ${prices.og.six} for 6 / ${prices.og.twelve} for 12</dd></div>
-          <div><dt>Mixed box, even split</dt><dd>3 + 3 for ${mixed.six} / 6 + 6 for ${mixed.twelve}</dd></div>
+          {onePrice(prices)
+            ? <div><dt>Mix them how you like</dt><dd>Any 6 for ${prices.og.six} / any 12 for ${prices.og.twelve}</dd></div>
+            : <div><dt>Mixed box, even split</dt><dd>3 + 3 for ${mixed.six} / 6 + 6 for ${mixed.twelve}</dd></div>}
         </dl>
       </div>
 

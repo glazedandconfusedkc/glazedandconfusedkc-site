@@ -136,13 +136,19 @@ const daysStep = () => step(4, 'days', 'Bake days', h('div', {}, D.days.map(dayC
 
 // ---------- 5. Prices ----------
 function pricesStep() {
-  const P = D.prices, box = (o, k, l) => h('td', {}, h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 500, step: 1, value: o[k], 'aria-label': l, oninput: (e) => { o[k] = num(e.target.value); touch(); sum.textContent = line() } }))
+  const P = D.prices, box = (o, k, l) => h('td', {}, h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 500, step: 1, value: o[k], 'aria-label': l, oninput: (e) => { o[k] = num(e.target.value); touch(); show() } }))
   const line = () => `Prices: flavor $${P.flavor.one} / $${P.flavor.six} / $${P.flavor.twelve}, OG $${P.og.one} / $${P.og.six} / $${P.og.twelve}`, sum = h('summary', {}, line())
+  // Flavor at the OG price: every roll counts together, so the mixed box price has nothing to do.
+  const one = () => ['one', 'six', 'twelve'].every((k) => P.flavor[k] === P.og[k])
+  const mixedRow = h('tr', {}, h('th', {}, 'Mixed box'), h('td', {}), box(P.mixed, 'six', 'Mixed, 6'), box(P.mixed, 'twelve', 'Mixed, 12'))
+  const same = h('p', { class: 'muted', id: 'one-price' }, 'Same price for both, so any 6 or any 12 counts as a box. No mixed box price this week. The next drop goes back to your usual flavor price.')
+  const show = () => { sum.textContent = line(); mixedRow.hidden = one(); same.hidden = !one() }
+  show()
   return step(5, 'prices', 'Prices', h('p', { class: 'muted' }, 'Same as last time unless you change them. Orders you already have keep their old price.'),
     h('details', {}, sum, h('table', { class: 'price-t' }, h('thead', {}, h('tr', {}, h('td', {}), ['1', '6', '12'].map((x) => h('th', {}, x)))), h('tbody', {},
       h('tr', {}, h('th', {}, 'Flavor'), box(P.flavor, 'one', 'Flavor, 1'), box(P.flavor, 'six', 'Flavor, 6'), box(P.flavor, 'twelve', 'Flavor, 12')),
       h('tr', {}, h('th', {}, 'The OG'), box(P.og, 'one', 'OG, 1'), box(P.og, 'six', 'OG, 6'), box(P.og, 'twelve', 'OG, 12')),
-      h('tr', {}, h('th', {}, 'Mixed box'), h('td', {}), box(P.mixed, 'six', 'Mixed, 6'), box(P.mixed, 'twelve', 'Mixed, 12'))))))
+      mixedRow)), same))
 }
 
 // ---------- 6. Publish ----------

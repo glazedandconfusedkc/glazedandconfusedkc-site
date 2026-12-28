@@ -154,6 +154,17 @@ async function main() {
   const again = await put({ ...fresh, data: { ...drop(), flavorNo: 13 } }), s8 = await site()
   check('Publish it again: same No. 13, still no duplicate', again.ok && s8.week.flavor.no === 13 && s8.cast.length === 13)
 
+  const five = { ...P, flavor: P.og }, fw = await put({ ...fresh, data: { ...drop(), flavorNo: 13, prices: five } }, 'now', false)
+  check('Flavor at the OG price: the warning says mixed boxes are off', !fw.ok && fw.warnings?.some((t) => t.includes('mixed box price is off') && !t.includes('$54')), JSON.stringify(fw))
+  await put({ ...fresh, data: { ...drop(), flavorNo: 13, prices: five } })
+  const m42 = await order({ qtyFlavor: 4, qtyOg: 2, dropId: fresh.id, total: 25, dayId: '2027-01-09', stopId: stops })
+  check('Flavor at the OG price: 4 + 2 is a $25 half dozen', m42.ok && m42.total === 25 && !m42.priceNote, JSON.stringify(m42))
+  sql(`DELETE FROM orders WHERE order_no = '${m42.orderNo}'`)
+  const after = await make(drop()), next = JSON.parse(row(after.id).draft).prices
+  check('The drop after a one-price week goes back to the usual flavor price', next.flavor.one === 6 && next.flavor.twelve === 60 && next.og.one === 5 && next.mixed.six === 29, JSON.stringify(next))
+  sql(`DELETE FROM drops WHERE id = ${after.id}`)
+  await put({ ...fresh, data: { ...drop(), flavorNo: 13 } })
+
   const early = await make(drop({ name: 'Early Bird', days: [day('2027-01-20')] }))
   await put(early, '2027-01-18 12:00'); await put(early, 'now')
   const ue = await say(`/admin/drops/${early.id}/undo`, {})
