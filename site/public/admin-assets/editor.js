@@ -111,16 +111,22 @@ const colorStep = () => { drawSwatches(); return step(3, 'color', 'Color of the 
 
 // ---------- 4. Bake days ----------
 const lim = (d, k, l, ph) => field(l, h('input', { type: 'number', inputmode: 'numeric', min: 0, max: 500, value: d.limits[k] ?? '', placeholder: ph || 'none', 'data-lim': k, oninput: (e) => { d.limits[k] = num(e.target.value); touch() } }))
+// A deadline typed in by hand moves with its bake day. The usual 8 PM the night before needs no help.
+const moveDeadline = (d, to) => {
+  if (!d.cutoff || !d.date || !to) return
+  const x = new Date(`${d.cutoff.slice(0, 10)}T12:00:00Z`)
+  x.setTime(x.getTime() + Date.parse(`${to}T12:00:00Z`) - Date.parse(`${d.date}T12:00:00Z`)); d.cutoff = `${x.toISOString().slice(0, 10)}${d.cutoff.slice(10)}`
+}
 function dayCard(d, i) {
   const redraw = () => card.replaceWith(dayCard(d, i))
   const card = h('div', { class: 'bday' },
     h('div', { class: 'bday-h' }, h('h3', {}, label(d.date) || `Bake day ${i + 1}`), h('button', { type: 'button', class: 'alt small', onclick: () => { D.days.splice(i, 1); touch(); draw('days') } }, 'Remove')),
     h('div', { class: 'stack' },
-      field('Date', h('input', { type: 'date', value: d.date, onchange: (e) => { d.date = e.target.value; touch(); redraw() } })),
+      field('Date', h('input', { type: 'date', value: d.date, onchange: (e) => { moveDeadline(d, e.target.value); d.date = e.target.value; touch(); redraw() } })),
       h('div', { class: 'chips' }, check('Pre-order only', () => d.preorderOnly, (v) => { d.preorderOnly = v }), check('I\'ll text them the spot and time', () => d.byText, (v) => { d.byText = v }, redraw)),
       d.byText ? h('p', { class: 'muted' }, 'Know the area and a rough time? Untick this and type them as a pickup spot, like "Lee\'s Summit" and "around 5 p.m." People order more easily when they can plan, and the site still says the exact spot comes by text.') : h('div', {}, h('b', {}, 'Pickup spots'), d.stops.map((s, j) => h('div', { class: 'stoprow' }, text(() => s.where, (v) => { s.where = v }, { placeholder: 'Lee\'s Summit', 'aria-label': 'Place', maxlength: 40 }), text(() => s.when, (v) => { s.when = v }, { placeholder: '9:30 a.m.', 'aria-label': 'Time', maxlength: 30 }), h('button', { type: 'button', class: 'alt', 'aria-label': 'Remove this spot', onclick: () => { d.stops.splice(j, 1); touch(); redraw() } }, '×'))),
         d.stops.length < 4 ? h('button', { type: 'button', class: 'alt small', onclick: () => { d.stops.push({ where: '', when: '' }); touch(); redraw() } }, 'Add a pickup spot') : null),
-      h('div', {}, h('b', {}, 'How many are you baking?'), h('p', { class: 'muted' }, 'Fill in the first two, or just the total. The website stops selling when it hits these.'), h('div', { class: 'three' }, lim(d, 'flavor', D.name || 'Flavor'), lim(d, 'og', 'The OG'), lim(d, 'all', 'All rolls'))),
+      h('div', {}, h('b', {}, 'How many are you baking?'), h('p', { class: 'muted' }, 'Fill in both flavors, so you can see what\'s left of each at pickup. The website stops selling when it hits these.'), h('div', { class: 'three' }, lim(d, 'flavor', D.name || 'Flavor'), lim(d, 'og', 'The OG'), lim(d, 'all', 'All rolls'))),
       fold(d.cutoff ? 'Order deadline' : 'Orders close at 8 PM the night before. Change it', d.cutoff, field('Orders close', h('input', { type: 'datetime-local', value: d.cutoff.replace(' ', 'T'), onchange: (e) => { d.cutoff = e.target.value.replace('T', ' '); touch() } }), 'Kansas City time. Empty = 8 PM the night before.'))))
   return card
 }

@@ -133,3 +133,5 @@ body:has(.gv-page) main { padding-bottom: 460px; }
 .gv.back { grid-template-columns: 1fr 1fr; } .gv.back .gv-top, .gv.back .gv-num, .gv.back .gv-sent { grid-column: 1 / -1; } .gv.back .gv-msg, .gv.back .gv-status { display: none; } .gv.back .btn, .gv.back > button { padding: 10px 8px; font-size: 14px; }
 .s-sum { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 8px; } .s-sum b { font-size: 19px; } .s-sum .due { color: var(--red); }
 .w-row b small { display: block; font-size: 14px; font-weight: 600; color: var(--soft); } .w-free { font-weight: 600; margin-bottom: 6px; } .w-row b small.red { color: var(--red); }
+.w-baked { margin-bottom: 12px; padding: 4px 12px; background: var(--cream); border-radius: 10px; } .walk .w-baked summary { font-size: 15px; color: var(--ink); font-weight: 700; } .w-baked form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 8px; } .w-baked .muted { margin-bottom: 8px; }
+.w-row b small { font-size: 15px; font-weight: 700; }

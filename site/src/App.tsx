@@ -3,7 +3,7 @@ import { motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTra
 import './v5.css'
 import { photos } from './photos'
 import { EXTRA_ICING, bestPrice as sharedBest, mixedDeal, normalizePhone } from '../../shared/pricing'
-import { maxPerItem } from '../../shared/week'
+import { byLabel, maxPerItem } from '../../shared/week'
 import { week, prices, contact, mixed, founder, isProdSite, isPreview, cast, photo, ogPhoto, dropId } from './week'
 import { useAvailability, sendOrder, sendVote, newKey, type Receipt } from './api'
 
@@ -735,6 +735,7 @@ function Order() {
                     <input type="radio" name="day" checked={dayId === d.id} disabled={off} onChange={() => { setDayId(d.id); setStopId('') }} />
                     <b>{d.label}</b>
                     <span>{off ? reasonLabel[a?.reason ?? ''] ?? 'Closed' : a?.left != null ? `Only ${a.left} left` : d.preorderOnly ? 'Pre-order only' : 'Pre-order or walk-up'}</span>
+                    {!off && d.cutoff && <span className="o-by">Order by {byLabel(d.cutoff)}</span>}
                   </label>
                 )
               })}

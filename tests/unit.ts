@@ -3,7 +3,7 @@ import { kcToUtc, kcFormat } from '../shared/time'
 import { bestPrice, normalizePhone } from '../shared/pricing'
 import { dayStates, loadSettings } from '../worker/availability'
 import { nameKey } from '../worker/drops'
-import { DEFAULT_PRICES, PALETTE, cleanDrop, checkDrop, emptyDrop, toWeek, type DropData, type Prices } from '../shared/week'
+import { DEFAULT_PRICES, PALETTE, byLabel, cleanDrop, checkDrop, emptyDrop, toWeek, type DropData, type Prices } from '../shared/week'
 
 let pass = 0, fail = 0
 const check = (name: string, ok: boolean, d = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && d ? ' -> ' + d : ''}`) }
@@ -55,6 +55,8 @@ while (tried < 40 && !odd) {
 }
 check('Still the cheapest with 40 random price lists the editor would accept', !odd, odd)
 check('Mixed box only used with an even split available', bestPrice(6, 0, DEFAULT_PRICES).mixedHalfDozens === 0 && bestPrice(3, 3, DEFAULT_PRICES).mixedHalfDozens === 1)
+
+check('Move the bake day and "Order by" moves too', byLabel(toWeek({ ...drop, days: [day('2027-01-09')] }, 10).bakeDays[0].cutoff) === 'Fri, Jan 8, 8 PM' && byLabel(toWeek({ ...drop, days: [day('2027-01-01')] }, 10).bakeDays[0].cutoff) === 'Thu, Dec 31, 8 PM')
 
 // Phone
 check('Phone: accepts (816) 555-0123, 816.555.0123, +18165550123', ['(816) 555-0123', '816.555.0123', '+18165550123'].every((p) => normalizePhone(p) === '8165550123'))

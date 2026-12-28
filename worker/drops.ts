@@ -219,7 +219,7 @@ export async function undoPublish(env: Env, id: number): Promise<Result> {
 }
 
 /** Change limits or the deadline for one bake day from the Inventory page. Takes effect right away. */
-export async function setDay(env: Env, id: number, date: string, patch: Pick<DropDay, 'limits' | 'cutoff'>): Promise<boolean> {
+export async function setDay(env: Env, id: number, date: string, patch: Partial<Pick<DropDay, 'limits' | 'cutoff'>>): Promise<boolean> {
   for (let i = 0; i < 2; i++) {
     const row = await getDrop(env, id)
     if (!row) return false

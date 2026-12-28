@@ -104,7 +104,7 @@ const refresh = async (to) => {
   const u = new URL(to, location.href), r = await fetch(u), next = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('main')
   if (!r.ok || !next?.querySelector('.order, .flash')) throw new Error('no page')
   const walkNow = document.querySelector('main .walk'), walkNew = next.querySelector('.walk')
-  if (walkNow && walkNew) { walkNow.querySelector('form').dataset.stock = walkNew.querySelector('form').dataset.stock; walkNew.replaceWith(walkNow); walkNow.querySelector('form').dispatchEvent(new Event('input')) }
+  if (walkNow && walkNew) { walkNow.querySelector('form[data-stock]').dataset.stock = walkNew.querySelector('form[data-stock]').dataset.stock; walkNew.replaceWith(walkNow); walkNow.querySelector('form[data-stock]').dispatchEvent(new Event('input')) }
   document.querySelector('main').replaceChildren(...next.childNodes)
 }
 // Confirm (or a cancel he said yes to): one tap saves it and opens the box with the number and the text.
@@ -133,16 +133,17 @@ document.addEventListener('change', (e) => { const f = e.target.closest('[data-a
 document.addEventListener('submit', (e) => { if (e.target.matches('[data-autosave]')) { e.preventDefault(); document.activeElement?.blur() } })
 
 // ---------- Walk-up sale ----------
-const walk = document.querySelector('.walk form')
+const walk = document.querySelector('.walk form[data-stock]')
 if (walk) {
   const prices = JSON.parse(walk.dataset.prices), qty = ['qtyFlavor', 'qtyOg'].map((k) => walk.elements[k]), total = walk.querySelector('.w-total'), max = prices.length - 1
   const show = () => {
     const [f, o] = qty.map((i) => Math.min(max, Math.max(0, Math.floor(Number(i.value) || 0)))), n = f + o
     // Rolls nobody has ordered or set aside, for the bake day that's picked.
-    const free = JSON.parse(walk.dataset.stock)[walk.elements.pickup.value.split('|')[1]] ?? {}, over = (have, want) => have != null && want > have
+    const day = walk.elements.pickup.value.split('|')[1], free = JSON.parse(walk.dataset.stock)[day] ?? {}, over = (have, want) => have != null && want > have
     walk.querySelectorAll('[data-free]').forEach((x) => { const have = free[x.dataset.free]; x.textContent = have == null ? '' : `${have} free`; x.classList.toggle('red', over(have, x.dataset.free === 'og' ? o : f)) })
+    document.querySelectorAll('.w-baked').forEach((x) => { x.hidden = x.dataset.day !== day })
     const line = walk.querySelector('.w-free'), bad = over(free.all, n) || over(free.flavor, f) || over(free.og, o)
-    line.textContent = bad ? 'Careful: that cuts into rolls people already ordered.' : free.all == null ? '' : `${free.all} roll${free.all === 1 ? '' : 's'} free to sell after pre-orders`
+    line.textContent = bad ? 'Careful: that cuts into rolls people already ordered.' : free.all == null || free.flavor != null && free.og != null ? '' : `${free.all} roll${free.all === 1 ? '' : 's'} free to sell after pre-orders`
     line.classList.toggle('red', bad)
     total.textContent = n ? `${n} roll${n === 1 ? '' : 's'}: $${prices[f][o]}` : 'Tap + to add rolls'
     walk.querySelectorAll('.w-pay button').forEach((b) => { b.disabled = !n })

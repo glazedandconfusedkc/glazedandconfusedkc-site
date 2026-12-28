@@ -1,6 +1,6 @@
 // The private dashboard: Orders, Inventory, Weekly drop, Backup. Every page and API here needs the admin password.
 import type { Env } from './env'
-import { PALETTE, BASE_ALLERGENS, EXTRA_ALLERGENS, dayLabel, closesAt } from '../shared/week'
+import { PALETTE, BASE_ALLERGENS, EXTRA_ALLERGENS, dayLabel, closesAt, deadlineOf } from '../shared/week'
 import { kcFormat, kcDate, kcLocal, kcToUtc } from '../shared/time'
 import { EXTRA_ICING, bestPrice, formatPhone } from '../shared/pricing'
 import { esc, json, hmac, safeEqual, ipHash, logEvent, isProd, sameOrigin } from './util'
@@ -232,7 +232,12 @@ function walkupCard(c: D.Current, back: string, open: boolean, free: Record<stri
   // Every total worked out here with the website's own price rules, so the button always matches what gets saved.
   const prices = Array.from({ length: max + 1 }, (_, f) => Array.from({ length: max + 1 }, (_, o) => bestPrice(f, o, c.week.prices).total))
   const step = (name: string, label: string) => `<div class="w-row"><b>${esc(label)}<small data-free="${name === 'qtyOg' ? 'og' : 'flavor'}"></small></b><button type="button" class="alt" data-step="-1" aria-label="One less ${esc(label)}">&minus;</button><input type="number" inputmode="numeric" name="${name}" min="0" max="${max}" value="0" aria-label="${esc(label)}"><button type="button" class="alt" data-step="1" aria-label="One more ${esc(label)}">+</button></div>`
-  return `<details class="card walk"${open ? ' open' : ''}><summary>+ Walk-up sale</summary><form method="post" action="/admin/walkup" data-prices="${esc(JSON.stringify(prices))}" data-stock="${esc(JSON.stringify(free))}"><input type="hidden" name="back" value="${back}"><input type="hidden" name="key" value="${crypto.randomUUID()}">
+  // What he really baked, per flavor. Without it the count per flavor can't be worked out, so it opens by itself.
+  const baked = days.map((d) => {
+    const { flavor: f, og: o } = d.limits, known = f != null && o != null, box = (n: string, l: string, v: number | null) => `<label class="field">${esc(l)}<input type="number" inputmode="numeric" name="${n}" min="0" max="500" value="${v ?? ''}" required></label>`
+    return `<details class="w-baked" data-day="${esc(d.id)}"${known ? '' : ' open'}${d === day ? '' : ' hidden'}><summary>${known ? `Baked for ${esc(d.label)}: ${f} ${esc(fl)}, ${o} OG. Change` : `How many are you baking for ${esc(d.label)}?`}</summary><form method="post" action="/admin/baked"><input type="hidden" name="drop" value="${c.id}"><input type="hidden" name="day" value="${esc(d.date)}"><input type="hidden" name="back" value="${back}">${box('flavorLimit', fl, f)}${box('ogLimit', 'The OG', o)}<button type="submit">Save</button></form><p class="muted">Then this shows what's free of each one. The website sells up to these numbers too.</p></details>`
+  }).join('')
+  return `<details class="card walk"${open ? ' open' : ''}><summary>+ Walk-up sale</summary>${baked}<form method="post" action="/admin/walkup" data-prices="${esc(JSON.stringify(prices))}" data-stock="${esc(JSON.stringify(free))}"><input type="hidden" name="back" value="${back}"><input type="hidden" name="key" value="${crypto.randomUUID()}">
 ${step('qtyFlavor', fl)}${step('qtyOg', 'The OG')}
 <div class="w-spots" role="radiogroup" aria-label="Where are you selling?">${days.flatMap((d) => d.stops.map((s, i) => `<label><input type="radio" name="pickup" value="${c.id}|${esc(d.id)}|${esc(s.id)}"${d === day && i === 0 ? ' checked' : ''}><span>${esc(d.label)}<small>${esc(s.where)} ${esc(s.when)}</small></span></label>`)).join('')}</div>
 <p class="w-free" aria-live="polite"></p><p class="w-total" aria-live="polite"></p><div class="w-pay"><button type="submit" name="how" value="cash" class="go">Sold, cash</button><button type="submit" name="how" value="app" class="go">Sold, app</button></div>
@@ -415,12 +420,21 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
     }
     const inv = back || '/admin/inventory'
     if (path === '/admin/release') { await env.DB.prepare('UPDATE holds SET released_at = ? WHERE id = ? AND released_at IS NULL').bind(Date.now(), Number(f.get('id'))).run(); return go(inv, 'Released. Those rolls are back on sale.') }
+    if (path === '/admin/baked') {
+      const flavor = num('flavorLimit'), og = num('ogLimit')
+      if (!(await known())) return go(back || '/admin', 'NOT saved: that bake day isn\'t part of a published drop anymore.', '&walk=1')
+      if (flavor == null || og == null || flavor + og === 0) return go(back || '/admin', 'NOT saved: fill in both numbers. Use 0 if you didn\'t bake one.', '&walk=1')
+      if (!(await D.setDay(env, dropId, date, { limits: { all: flavor + og, flavor, og } }))) return go(back || '/admin', 'NOT saved: try again.', '&walk=1')
+      const now = D.asCurrent((await D.getDrop(env, dropId))!), { used } = (await statesFor(env, now)).days.find((x) => x.day.date === date)!
+      const short = [used.flavor > flavor ? `${used.flavor - flavor} ${now.week.flavor.name}` : '', used.og > og ? `${used.og - og} OG` : ''].filter(Boolean)
+      return go(back || '/admin', short.length ? `HEADS UP: saved, but you're short ${short.join(' and ')} for ${dayLabel(date)}. That many are already ordered or set aside.` : `${dayLabel(date)}: ${flavor + og} rolls. The website follows within a minute.`, '&walk=1')
+    }
     if (path === '/admin/switch' || path === '/admin/day' || path === '/admin/hold') {
       if (!(await known())) return go(inv, 'NOT saved: that bake day isn\'t part of a published drop anymore.')
       if (path === '/admin/switch') { await saveSwitches(env, date, { open: !!f.get('open'), flavorSoldOut: !!f.get('flavorSoldOut'), ogSoldOut: !!f.get('ogSoldOut') }); return go(inv, `${dayLabel(date)} saved. The website follows within a minute.`) }
       if (path === '/admin/day') {
         const limits = { all: num('limit'), flavor: num('flavorLimit'), og: num('ogLimit') }, c = String(f.get('cutoff') ?? '').replace('T', ' ').slice(0, 16)
-        const ok = await D.setDay(env, dropId, date, { limits, cutoff: Number.isFinite(kcToUtc(c)) ? c : '' })
+        const ok = await D.setDay(env, dropId, date, { limits, cutoff: Number.isFinite(kcToUtc(c)) && c !== deadlineOf({ date, cutoff: '' }) ? c : '' }) // the usual 8 PM stays automatic, so it follows the bake day
         return go(inv, !ok ? 'NOT saved: try again.' : D.hasLimit(limits) ? `${dayLabel(date)} limits saved. The website follows within a minute.` : `Saved, but ${dayLabel(date)} is CLOSED: it needs a roll limit.`)
       }
       const kind = String(f.get('kind')), qf = num('qtyFlavor') ?? 0, qo = num('qtyOg') ?? 0

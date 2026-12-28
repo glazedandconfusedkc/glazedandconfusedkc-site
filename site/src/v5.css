@@ -228,6 +228,7 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .o-stops legend { font-weight: 700; font-size: 14px; margin-bottom: 8px; padding: 0; }
 .o-stops label { display: grid; gap: 2px; border: 1.5px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; position: relative; }
 .o-stops label.on { border-color: var(--ink); background: var(--ink); color: var(--cream); padding-right: 38px; }
+.o-stops .o-by { font-weight: 700; color: var(--ink); }
 .o-stops label.on span { color: var(--cream); }
 .o-stops label.on::after { content: ''; position: absolute; right: 16px; top: 13px; width: 7px; height: 13px; border: solid var(--cream); border-width: 0 3px 3px 0; transform: rotate(45deg); }
 .o-stops input { position: absolute; opacity: 0; pointer-events: none; }

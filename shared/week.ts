@@ -64,6 +64,11 @@ export const deadlineOf = (d: { date: string; cutoff: string }) => {
   const x = new Date(`${d.date}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1)
   return `${x.toISOString().slice(0, 10)} 20:00`
 }
+/** 'YYYY-MM-DD HH:MM' as customers read it: 'Fri, Jan 1, 8 PM'. */
+export const byLabel = (at: string) => {
+  const [h, m] = at.slice(11).split(':').map(Number)
+  return `${dayLabel(at.slice(0, 10))}, ${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`
+}
 export const closesAt = (d: DropData) => d.closes || (d.days.length ? `${[...d.days].map((x) => x.date).sort().pop()} 15:00` : '')
 
 export function toWeek(d: DropData, no: number): Week {
