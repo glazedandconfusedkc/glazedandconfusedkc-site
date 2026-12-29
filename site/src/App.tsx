@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefObject } from 'react'
 import { motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react'
 import './v5.css'
 import { photos } from './photos'
@@ -138,14 +138,15 @@ function Scene() {
   // Final positions come from the real window size, and each text block shrinks a little if it would run off the bottom.
   // Short laptop windows (bookmarks bar + taskbar leave about 550px) are the ones that used to cut off the pickup days.
   const stage = useRef<HTMLDivElement>(null), copy = useRef<HTMLDivElement>(null), info = useRef<HTMLDivElement>(null), cap = useRef<HTMLDivElement>(null), days = useRef<HTMLDivElement>(null)
-  const [g, setG] = useState({ W: 1280, H: 570, strip: 70, vh: 712, tf: 110, copy: 1, info: 1, cap: 1 })
+  const [g, setG] = useState({ W: 1280, H: 570, strip: 70, vh: 712, tf: 110, tw: 520, tl: 48, copy: 1, info: 1, cap: 1 })
   useLayoutEffect(() => {
     const st = stage.current!
     const measure = () => {
       const W = st.offsetWidth, strip = days.current!.offsetHeight, H = st.offsetHeight - strip   // H: the room above the bake-day strip
       const tf = parseFloat(getComputedStyle(st.querySelector('.title')!).fontSize)
       const fit = (el: HTMLElement | null, top: number) => Math.min(1, (H - top - 20) / (el?.offsetHeight || 1))
-      const n = { W, H, strip, vh: window.innerHeight, tf }
+      const title = st.querySelector('.title') as HTMLElement
+      const n = { W, H, strip, vh: window.innerHeight, tf, tw: title.offsetWidth, tl: title.offsetLeft }
       setG({ ...n, copy: fit(copy.current, copy.current!.offsetTop), info: fit(info.current, sceneTops(n).ft), cap: fit(cap.current, sceneTops(n).og) })
     }
     measure()
@@ -177,8 +178,12 @@ function Scene() {
   const ftTop = t([vh * 0.09, end.ft])
   const ftWidth = t([Math.min(W * 0.235, (H - vh * 0.09 - 30) / 1.25), ftW])   // about 30% wider than The OG
   const ftRot = t([-3, 0])
-  const sticker = t([1, 0], [0.04, 0.22])
-  const stickerRot = t([-12, -40], [0.04, 0.22])
+  // The sticker spins to the left as you scroll and comes to rest beside the shrunken headline.
+  const restW = Math.max(76, Math.min(124, tf * 1.05))
+  const slapLeft = t([W * 0.87 - slapW / 2, g.tl + g.tw * 0.46 + 14], [0.04, 0.62])
+  const slapTop = t([vh * 0.27 - slapW - 18, Math.max(8, 16 + tf * 0.415 - restW * 0.375)], [0.04, 0.62])
+  const slapSize = t([slapW, restW], [0.04, 0.62])
+  const stickerRot = t([-12, reduce ? -8 : -368], [0.04, 0.62])
   const ogCap = t([0, 1], [0.55, 0.78])
   const infoIn = t([0, 1], [0.58, 0.82])
   // Not there yet means not clickable either.
@@ -221,7 +226,7 @@ function Scene() {
           <motion.span className="ft-tag" style={{ opacity: copyOpacity }}><small>{week.live ? (week.note || 'This week only') : 'Last week'}</small><b>{feature.name}</b><span>{feature.aka}{week.live ? `, $${prices.flavor.one}` : ''}</span></motion.span>
         </motion.div>
 
-        <motion.img src={photos.logo} alt="" className="slap" style={{ top: vh * 0.27 - slapW - 18, left: W * 0.87 - slapW / 2, width: slapW, opacity: sticker, rotate: stickerRot }}
+        <motion.img src={photos.logo} alt="" className="slap" style={{ top: slapTop, left: slapLeft, width: slapSize, rotate: stickerRot }}
           initial={reduce ? false : { scale: 1.8 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 15, delay: 0.85 }} />
 
         <motion.div ref={info} id="week" className="scene-info" style={{ opacity: infoIn, visibility: infoVis, x: infoX, scale: g.info, left: infoX0, top: end.ft, width: Math.min(420, W - infoX0 - ogX) }}>
@@ -241,14 +246,14 @@ function Scene() {
 // The Order button never moves. Reduced motion and very short screens (a phone on its side) get the plain stacked layout.
 type Spot = { x: number; y: number; s: number }
 const rest: Spot = { x: 0, y: 0, s: 1 }
-const noMove = { dist: 0, panelTop: 0, titleY: 0, ft: rest, og: rest, card: 0, ogCard: 0 }
+const noMove = { dist: 0, panelTop: 0, titleY: 0, ft: rest, og: rest, slap: rest, card: 0, ogCard: 0 }
 const TITLE_END = 0.54
 
 function MobileHero() {
   const reduce = useReducedMotion()
   const pinned = useMedia('(min-height: 520px)') && !reduce
   const scene = useRef<HTMLElement>(null), stage = useRef<HTMLDivElement>(null), title = useRef<HTMLHeadingElement>(null)
-  const ft = useRef<HTMLDivElement>(null), og = useRef<HTMLDivElement>(null), cta = useRef<HTMLAnchorElement>(null)
+  const ft = useRef<HTMLDivElement>(null), og = useRef<HTMLDivElement>(null), cta = useRef<HTMLAnchorElement>(null), sticker = useRef<HTMLDivElement>(null)
 
   // Hold the photo entrance until the photos are really there (1.2 seconds at most), so it is never missed on a slow signal.
   const [ready, setReady] = useState(false)
@@ -277,7 +282,12 @@ function MobileHero() {
       const top = panelTop + 22, floor = at(cta.current!).y - 18, room = floor - top
       const w = Math.min(W * 0.68, 460, (room - 44) / 1.25)       // weekly flavor: top left
       const oW = Math.min(W * 0.42, 300, (room * 0.6) / 1.25)     // The OG: bottom right, in front
+      // The sticker's resting spot: small, just to the right of the shrunken headline.
+      const s = at(sticker.current!), sh = sticker.current!.offsetHeight || s.w * 0.75
+      const titleEnd = pad + t.w * TITLE_END, restW = Math.max(56, Math.min(84, W - titleEnd - 8 - pad))
+      const titleMid = 14 + (title.current!.querySelectorAll('.tl')[1] as HTMLElement).offsetTop * TITLE_END
       setGeo({
+        slap: { x: Math.min(titleEnd + 8, W - restW - 8) + restW / 2 - (s.x + s.w / 2), y: Math.max(8 + restW * 0.375, titleMid) - (s.y + sh / 2), s: restW / s.w },
         dist: scene.current!.offsetHeight - st.offsetHeight,
         panelTop,
         titleY: 14 - t.y,
@@ -289,7 +299,7 @@ function MobileHero() {
     }
     measure()
     const ro = new ResizeObserver(measure)
-    ro.observe(st); ro.observe(title.current!)
+    ro.observe(st); ro.observe(title.current!); ro.observe(sticker.current!)
     void document.fonts?.ready.then(measure)
     return () => ro.disconnect()
   }, [pinned])
@@ -304,7 +314,7 @@ function MobileHero() {
   const ftStyle = { x: move(geo.ft.x, 0.05, 0.75), y: move(geo.ft.y, 0.05, 0.75), scale: move(geo.ft.s, 0.05, 0.75, 1), rotate: move(0, 0.05, 0.75, -3) }
   const ogStyle = { x: move(geo.og.x, 0, 0.65), y: move(geo.og.y, 0, 0.65), scale: move(geo.og.s, 0, 0.65, 1), rotate: move(3, 0, 0.65, 4) }
   const fade = move(0, 0, 0.25, 1)
-  const slap = { opacity: move(0, 0.08, 0.35, 1), rotate: move(-120, 0, 0.35) }
+  const slap = { x: move(geo.slap.x, 0, 0.65), y: move(geo.slap.y, 0, 0.65), scale: move(geo.slap.s, 0, 0.65, 1), rotate: move(-360, 0, 0.65) }
   const panelLeft = move(0, 0.05, 0.6, 101)
   const panelX = useTransform(panelLeft, (v) => `${v}%`)
   const card = { opacity: move(1, 0.62, 0.78), y: move(0, 0.62, 0.78, 30) }
@@ -341,7 +351,7 @@ function MobileHero() {
                 <motion.p style={on({ opacity: fade })}><b>{feature.name}</b> {week.live ? `$${prices.flavor.one}, this week` : 'last week'}</motion.p>
               </motion.div>
             </motion.div>
-            <motion.div className="m-slap" style={on(slap)}>
+            <motion.div ref={sticker} className="m-slap" style={on(slap)}>
               <motion.img src={photos.logo} alt="" {...(reduce ? {} : { initial: { scale: 2.8, rotate: 60, opacity: 0 }, animate: ready ? { scale: 1, rotate: 0, opacity: 1 } : undefined, transition: { type: 'spring' as const, stiffness: 380, damping: 15, delay: 0.95 } })} />
             </motion.div>
           </div>
@@ -470,11 +480,50 @@ function Cast() {
   )
 }
 
+// Click the background and paint splashes there. Used by the bio and the follow section.
+const PAINT = ['#7a3fc6', '#f6c21c', '#e4561c', '#2a1209']
+const PAINT_ON_YELLOW = ['#7a3fc6', '#1fb2ad', '#e4561c', '#2a1209']   // yellow would vanish on the bio
+function usePaint(ref: RefObject<HTMLElement | null>, cv: RefObject<HTMLCanvasElement | null>, colors: string[]) {
+  const reduce = useReducedMotion()
+  useEffect(() => {
+    const host = ref.current, c = cv.current
+    if (!host || !c || reduce) return
+    const ctx = c.getContext('2d')!
+    let ci = 0, dots: { x: number; y: number; r: number; c: string; life: number }[] = [], drips: { x: number; y: number; len: number; max: number; w: number; c: string; life: number }[] = [], raf = 0, dpr = 1
+    const size = () => { dpr = Math.min(2, devicePixelRatio || 1); c.width = host.clientWidth * dpr; c.height = host.clientHeight * dpr }
+    size()
+    const ro = new ResizeObserver(size)
+    ro.observe(host)
+    const draw = () => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, c.width, c.height)
+      dots = dots.filter((d) => (d.life -= 0.004) > 0); drips = drips.filter((d) => (d.life -= 0.004) > 0)
+      for (const d of dots) { ctx.globalAlpha = Math.min(1, d.life * 1.8); ctx.fillStyle = d.c; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 6.283); ctx.fill() }
+      for (const d of drips) { if (d.len < d.max) d.len += (d.max - d.len) * 0.05 + 0.3; ctx.globalAlpha = Math.min(1, d.life * 1.8); ctx.fillStyle = d.c; ctx.fillRect(d.x - d.w / 2, d.y, d.w, d.len); ctx.beginPath(); ctx.arc(d.x, d.y + d.len, d.w * 0.9, 0, 6.283); ctx.fill() }
+      ctx.globalAlpha = 1
+      raf = dots.length || drips.length ? requestAnimationFrame(draw) : 0
+    }
+    // A click or tap only: a finger swiping to scroll never paints.
+    const splat = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('a, button, input, dl, h2')) return
+      const r = host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, col = colors[ci++ % colors.length]
+      dots.push({ x, y, r: 20 + Math.random() * 14, c: col, life: 1 })
+      for (let i = 0; i < 24; i++) { const a = Math.random() * 6.283, dd = 24 + Math.random() * 60; dots.push({ x: x + Math.cos(a) * dd, y: y + Math.sin(a) * dd, r: Math.random() * 6 + 2, c: col, life: 1 }) }
+      for (let i = 0; i < 3; i++) drips.push({ x: x - 14 + Math.random() * 28, y: y + 10, len: 0, max: 40 + Math.random() * 90, w: 4 + Math.random() * 4, c: col, life: 1 })
+      if (!raf) raf = requestAnimationFrame(draw)
+    }
+    host.addEventListener('click', splat)
+    return () => { host.removeEventListener('click', splat); ro.disconnect(); cancelAnimationFrame(raf) }
+  }, [ref, cv, colors, reduce])
+}
+
 // The Chef Behind the Chaos. Words are Carlos's approved intro. Portrait slot fills in from week.ts (founder.portrait).
 function Chef() {
   const has = !!founder.portrait
+  const ref = useRef<HTMLElement>(null), cv = useRef<HTMLCanvasElement>(null)
+  usePaint(ref, cv, PAINT_ON_YELLOW)
   return (
-    <section id="chef" className="chef">
+    <section ref={ref} id="chef" className="chef">
+      <canvas ref={cv} aria-hidden="true" />
       <div className="chef-inner">
         <figure className={`chef-photo${has ? '' : ' interim'}`}>
           <div className="shot">
@@ -506,34 +555,7 @@ function Chef() {
 function Follow() {
   const ref = useRef<HTMLElement>(null)
   const cv = useRef<HTMLCanvasElement>(null)
-  const reduce = useReducedMotion()
-  useEffect(() => {
-    const host = ref.current, c = cv.current
-    if (!host || !c || reduce) return
-    const ctx = c.getContext('2d')!
-    const colors = ['#7a3fc6', '#f6c21c', '#e4561c', '#2a1209']
-    let ci = 0, dots: { x: number; y: number; r: number; c: string; life: number }[] = [], drips: { x: number; y: number; len: number; max: number; w: number; c: string; life: number }[] = [], raf = 0, dpr = 1
-    const size = () => { dpr = Math.min(2, devicePixelRatio || 1); c.width = host.clientWidth * dpr; c.height = host.clientHeight * dpr }
-    size(); addEventListener('resize', size)
-    const draw = () => {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, c.width, c.height)
-      dots = dots.filter((d) => (d.life -= 0.004) > 0); drips = drips.filter((d) => (d.life -= 0.004) > 0)
-      for (const d of dots) { ctx.globalAlpha = Math.min(1, d.life * 1.8); ctx.fillStyle = d.c; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 6.283); ctx.fill() }
-      for (const d of drips) { if (d.len < d.max) d.len += (d.max - d.len) * 0.05 + 0.3; ctx.globalAlpha = Math.min(1, d.life * 1.8); ctx.fillStyle = d.c; ctx.fillRect(d.x - d.w / 2, d.y, d.w, d.len); ctx.beginPath(); ctx.arc(d.x, d.y + d.len, d.w * 0.9, 0, 6.283); ctx.fill() }
-      ctx.globalAlpha = 1
-      raf = dots.length || drips.length ? requestAnimationFrame(draw) : 0
-    }
-    const splat = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest('a, button, input, dl, h2')) return
-      const r = host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, col = colors[ci++ % colors.length]
-      dots.push({ x, y, r: 20 + Math.random() * 14, c: col, life: 1 })
-      for (let i = 0; i < 24; i++) { const a = Math.random() * 6.283, dd = 24 + Math.random() * 60; dots.push({ x: x + Math.cos(a) * dd, y: y + Math.sin(a) * dd, r: Math.random() * 6 + 2, c: col, life: 1 }) }
-      for (let i = 0; i < 3; i++) drips.push({ x: x - 14 + Math.random() * 28, y: y + 10, len: 0, max: 40 + Math.random() * 90, w: 4 + Math.random() * 4, c: col, life: 1 })
-      if (!raf) raf = requestAnimationFrame(draw)
-    }
-    host.addEventListener('pointerdown', splat)
-    return () => { host.removeEventListener('pointerdown', splat); removeEventListener('resize', size); cancelAnimationFrame(raf) }
-  }, [reduce])
+  usePaint(ref, cv, PAINT)
   return (
     <section ref={ref} id="contact" className="follow">
       <canvas ref={cv} aria-hidden="true" />
