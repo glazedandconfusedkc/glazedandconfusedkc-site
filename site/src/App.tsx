@@ -387,7 +387,7 @@ function loadHearts(): Record<number, boolean> {
 // The Confused Cast: one list of every flavor. Hover or tap a name to see the roll.
 // The sticker on The OG in the Confused Cast. Change the words here.
 // Carlos's line: what it is and how to get it, said as an invitation.
-const WHAT = <><span>Handcrafted cinnamon rolls.</span> <span>Order ahead, pick up in the KC Metro.</span></>
+const WHAT = <><span>Handcrafted cinnamon rolls.</span> <span>Order ahead, pick up on the Missouri side of the KC Metro.</span></>
 const OG_TAG = 'Never confused. Always here.'
 const OG_ROW = { no: 0, name: 'The OG', aka: 'Brown butter glaze', month: '', build: ['Soft, from-scratch dough', 'Cinnamon', 'Toasty brown butter glaze'], src: ogPhoto }
 
