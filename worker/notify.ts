@@ -98,8 +98,10 @@ async function sendSms(env: Env, o: OrderRow) {
     body: JSON.stringify({ phone: env.NOTIFY_SMS_TO, message, key: env.TEXTBELT_KEY }),
     signal: AbortSignal.timeout(15000),
   })
-  const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; quotaRemaining?: number }
+  const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; quotaRemaining?: number; textId?: string | number }
   if (!data.success) throw new Error(`Textbelt: ${data.error ?? `HTTP ${res.status}`}`)
+  // "success" only means Textbelt accepted it. Keep the id so delivery can be checked at textbelt.com/status/<id>.
+  try { await logEvent(env, 'sms_accepted', { order: o.order_no, textId: data.textId ?? null }) } catch { /* diagnostics only */ }
   // Remember the credit balance Textbelt reports, so /admin can show it. Never let this break a send that worked.
   if (typeof data.quotaRemaining === 'number') {
     try {
