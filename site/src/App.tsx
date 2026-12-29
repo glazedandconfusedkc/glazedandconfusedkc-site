@@ -93,7 +93,7 @@ function WeekInfo() {
     <div className="wk">
       <p className="wk-kicker">{week.live ? (week.note ? `${week.note}. Confused flavor No. ${week.no}` : `Confused flavor No. ${week.no}, this week only`) : 'Last week'}</p>
       <h2 className="wk-name">{feature.name}</h2>
-      <p className="wk-aka">{feature.aka}. {week.live && week.blurb ? week.blurb : `${feature.build.join(', ')}.`}</p>
+      <p className="wk-aka">{feature.aka}. {week.live && week.blurb ? week.blurb : feature.build.join(' · ')}</p>
       {week.live ? (
         <>
           <div className="wk-buy">
@@ -441,7 +441,7 @@ function Cast() {
                   {on && (
                     <motion.div className="cast-inline" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3 }}>
                       <figure className="shot"><img src={x.src} alt={`${x.name}, ${x.aka}`} loading="lazy" /></figure>
-                      <p><span>{x.no ? `No. ${x.no}, ${x.month}` : 'The original'}</span>{x.build.join(', ')}</p>
+                      <p><span>{x.no ? `No. ${x.no}, ${x.month}` : 'The original'}</span>{x.build.join(' · ')}</p>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -462,7 +462,7 @@ function Cast() {
           <div className="cast-card">
             <p className="wk-kicker">{d.no ? `No. ${d.no}, ${d.month}` : 'The original'}</p>
             <h3>{d.name}</h3>
-            <p>{d.build.join(', ')}</p>
+            <p>{d.build.join(' · ')}</p>
           </div>
         </div>
       </div>
@@ -741,7 +741,7 @@ function Order() {
                   <label key={d.id} className={`${dayId === d.id ? 'on' : ''}${off ? ' o-off' : ''}`}>
                     <input type="radio" name="day" checked={dayId === d.id} disabled={off} onChange={() => { setDayId(d.id); setStopId('') }} />
                     <b>{d.label}</b>
-                    <span>{off ? reasonLabel[a?.reason ?? ''] ?? 'Closed' : a?.left != null ? `Only ${a.left} left` : d.preorderOnly ? 'Pre-order only' : 'Pre-order or walk-up'}</span>
+                    <span>{off ? reasonLabel[a?.reason ?? ''] ?? 'Closed' : a?.left != null ? `Only ${a.left} left` : d.preorderOnly ? 'Pre-order only' : 'Pre-order or walk up'}</span>
                     {!off && d.cutoff && <span className="o-by">Order by {byLabel(d.cutoff)}</span>}
                   </label>
                 )
@@ -816,7 +816,7 @@ function Footer() {
       </div>
       <div className="foot-small">
         <p>Small-batch cinnamon rolls made from scratch in Kansas City, Missouri. Pickup only. <a href={`sms:${contact.tel}`}>Text {contact.phone}</a> or <a href={`mailto:${contact.email}`}>email</a>.</p>
-        <p className="legal">This product was prepared in a home kitchen that is not subject to inspection by the Missouri Department of Health. Every roll contains wheat, milk, eggs and soy.{extra && ` ${week.name} also contains ${extra}.`} Some flavors contain nuts or peanuts; check your label.</p>
+        <p className="legal">This product was prepared in a home kitchen that is not subject to inspection by the Missouri Department of Health and Senior Services. Every roll contains wheat, milk, eggs and soy.{extra && ` ${week.name} also contains ${extra}.`} Some flavors contain nuts or peanuts; check your label.</p>
       </div>
     </footer>
   )
