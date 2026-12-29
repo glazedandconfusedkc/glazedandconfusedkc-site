@@ -495,7 +495,7 @@ function Chef() {
           <blockquote>"I wouldn't serve you anything I wouldn't serve my own mother." Quality over quantity, always.</blockquote>
           <p>And a promise: every food photo you see here is a real roll, exactly what you'll get. We do use AI for things like banners and stickers, but never for the food.</p>
           <p>Someday I'd love to have a little bakery of my own. Until then, thank you for being part of this with me. It means more than you know.</p>
-          <p className="chef-sign">Carlos</p>
+          <p className="chef-sign">Chef Carlos Perez</p>
         </div>
       </div>
     </section>
