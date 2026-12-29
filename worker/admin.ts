@@ -53,7 +53,7 @@ const page = (env: Env, tab: Tab, title: string, inner: string, flash = '', scri
   const bad = /^NOT |^Nothing |CLOSED|failed again|HEADS UP/.test(flash)
   return html(shell(`${title} | G&C KC`, `<header class="top"><b>Glazed &amp; Confused <i>KC</i></b>${isProd(env) ? '' : '<span class="testing">Test site</span>'}</header>
 <nav class="tabs" aria-label="Dashboard">${t('orders', '/admin', 'Orders')}${t('inventory', '/admin/inventory', 'Inventory')}${t('drops', '/admin/drops', 'Weekly drop')}${t('more', '/admin/more', 'Backup')}</nav>
-<main>${flash ? `<div class="flash${bad ? ' bad' : ''}" role="status"><span>${esc(flash)}</span>${undo}</div>` : ''}${inner}</main>`, script))
+<main>${flash ? `<div class="flash${bad ? ' bad' : ''}" role="status"><span>${esc(flash)}</span>${undo}</div>` : ''}${inner}</main>`, script).replace('/app.webmanifest', isProd(env) ? '/app.webmanifest' : '/app-test.webmanifest'))
 }
 
 function loginPage(msg = '') {
