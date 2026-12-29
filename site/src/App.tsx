@@ -733,7 +733,7 @@ function Order() {
             <Step dayLabel={day?.label} label={week.name} sub={`$${prices.flavor.one}, 6 for $${prices.flavor.six}, 12 for $${prices.flavor.twelve}`} img={photo(week.photo)} value={flavor} set={setFlavor} off={flavorOff} left={da?.flavorLeft ?? null} />
             <Step dayLabel={day?.label} label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={ogPhoto} value={og} set={setOg} off={ogOff} left={da?.ogLeft ?? null} />
             <fieldset className={`o-stops${tried && errs.day ? ' o-missing' : ''}`}>
-              <legend>Which bake day?</legend>
+              <legend>Select a bake day</legend>
               {week.days.map((d) => {
                 const a = dayAvail(d.id)
                 const off = !!avail && !a?.available
@@ -758,7 +758,7 @@ function Order() {
               <p className="o-note">{stop?.id === 'text' ? `Carlos texts you the pickup spot and time for ${day?.label.split(',')[0]}.` : <><b>Pickup {day?.label}:</b> {stop?.where}, {stop?.when?.replace(/\.$/, '')}. Exact spot comes by text.</>}</p>
             ) : (
               <fieldset className={`o-stops${tried && errs.stop ? ' o-missing' : ''}`}>
-                <legend>Pickup spot, {day?.label}</legend>
+                <legend>Select a pickup spot</legend>
                 {day?.stops.map((s) => (
                   <label key={s.id} className={stopId === s.id ? 'on' : ''}>
                     <input type="radio" name="stop" checked={stopId === s.id} onChange={() => setStopId(s.id)} />

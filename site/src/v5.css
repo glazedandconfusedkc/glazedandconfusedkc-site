@@ -225,7 +225,7 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .o-step button:disabled { opacity: .35; cursor: default; }
 .o-step output { min-width: 28px; text-align: center; font-weight: 800; font-size: 18px; }
 .o-stops { border: 0; padding: 0; margin: 20px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.o-stops legend { font-weight: 700; font-size: 14px; margin-bottom: 8px; padding: 0; }
+.o-stops legend { font-weight: 800; font-size: 18px; text-transform: uppercase; margin-bottom: 10px; padding: 0; }
 .o-stops label { display: grid; gap: 2px; border: 1.5px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; position: relative; }
 .o-stops label.on { border-color: var(--ink); background: var(--ink); color: var(--cream); padding-right: 38px; }
 .o-stops .o-by { font-weight: 700; color: var(--ink); }
