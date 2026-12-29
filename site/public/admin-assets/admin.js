@@ -198,3 +198,53 @@ document.getElementById('restore')?.addEventListener('change', async (e) => {
   } catch (err) { say('restore-msg', `Restore stopped: ${err.message}`) }
   e.target.value = ''
 })
+
+
+// ---------- Order alerts on this phone ----------
+async function orderAlerts() {
+  const card = document.querySelector('[data-push]')
+  if (!card) return
+  const manage = card.dataset.push === 'manage', msg = card.querySelector('[data-push-msg]')
+  const on = card.querySelector('[data-push-on]'), test = card.querySelector('[data-push-test]'), off = card.querySelector('[data-push-off]')
+  const show = (isOn, text) => { msg.textContent = text; on.hidden = isOn; test.hidden = off.hidden = !isOn; card.hidden = !manage && isOn }
+  const send = async (path, body) => {
+    const r = await fetch(`/admin/api/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
+    const j = await r.json().catch(() => ({}))
+    if (!j.ok) throw new Error(j.error === 'signed_out' ? 'You got signed out. Sign in and try again.' : j.error || 'That didn\'t work. Try again.')
+    return j
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    if (manage) msg.textContent = 'This browser can\'t do alerts. Open the dashboard in Chrome on your phone.'
+    return
+  }
+  try {
+    const reg = await navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin' })
+    let sub = await reg.pushManager.getSubscription()
+    if (sub && Notification.permission === 'granted') await send('push-on', sub.toJSON())
+    else sub = null
+    show(!!sub, sub ? 'Alerts are ON for this phone.' : 'Get a buzz when a new order comes in.')
+    if (!manage) card.hidden = !!sub
+    on.onclick = async () => {
+      on.disabled = true
+      try {
+        if ((await Notification.requestPermission()) !== 'granted') throw new Error('Your phone blocked the alerts. Allow notifications for this site in Chrome settings, then try again.')
+        const { key } = await (await fetch('/admin/api/push-key')).json()
+        const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+        await navigator.serviceWorker.ready
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes })
+        await send('push-on', sub.toJSON())
+        await send('push-test')
+        show(true, 'Alerts are ON. A test alert is on its way.')
+        card.hidden = false
+      } catch (e) { msg.textContent = /registration|push service|permission denied/i.test(e.message) ? 'This phone wouldn\'t turn alerts on. Check that notifications are allowed for Chrome, then try again.' : e.message }
+      on.disabled = false
+    }
+    test.onclick = async () => {
+      try { const r = await send('push-test'); msg.textContent = r.sent ? 'Test alert sent.' : 'The test didn\'t go. Turn alerts off, then on again.' } catch (e) { msg.textContent = e.message }
+    }
+    off.onclick = async () => {
+      try { await send('push-off', { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; show(false, 'Alerts are off for this phone.') } catch (e) { msg.textContent = e.message }
+    }
+  } catch (e) { if (manage) msg.textContent = e.message }
+}
+orderAlerts()

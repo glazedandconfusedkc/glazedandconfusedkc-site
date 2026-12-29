@@ -12,6 +12,7 @@ import { savePhoto } from './photos'
 import { homePage } from './page'
 import { backupRows, restoreRows } from './backup'
 import * as D from './drops'
+import { vapid, validSub, addDevice, removeDevice, pushAll, SERVICE_WORKER } from './push'
 
 const COOKIE = 'gc_admin'
 const SESSION_HOURS = 12
@@ -119,6 +120,10 @@ ${(['email', 'sms'] as const).filter((ch) => a[`${ch}_bad`]).map((ch) => `<div c
 <form method="post" action="/admin/resend"><input type="hidden" name="id" value="${a.id}"><button class="alt" name="ch" value="${ch}">Resend ${ch === 'sms' ? 'text' : 'email'}</button></form></div>`).join('')}</div>`).join('')}</div>` : ''
 }
 
+/** The script shows it: on Orders only until this phone has alerts on, on Backup always. */
+const pushCard = (manage: boolean) => `<div class="card" data-push="${manage ? 'manage' : 'offer'}"${manage ? '' : ' hidden'}><h2>Order alerts on this phone</h2><p data-push-msg role="status">${manage ? 'Checking this phone.' : 'Get a buzz when a new order comes in.'}</p>
+<p><button type="button" class="go" data-push-on hidden>Turn on order alerts</button> <button type="button" class="alt" data-push-test hidden>Send a test alert</button> <button type="button" class="alt" data-push-off hidden>Turn off</button></p></div>`
+
 // ---------- Orders ----------
 async function ordersPage(env: Env, url: URL, flash: string) {
   const p = await pick(env, url), { shown } = p
@@ -164,7 +169,7 @@ ${todo.map(card).join('')}${done.length ? `<details class="walks"><summary>Picke
   const u = /^(\d+)\.(pending|confirmed|completed|canceled)\.([01])\.(\d{1,2})(?:\.(none|confirmed|canceled)\.(x|\d{1,4}))?$/.exec(url.searchParams.get('undo') ?? '')
   const undo = u ? tap(Number(u[1]), back, { status: u[2], paid: u[3], extra: u[4], ...(u[5] ? { told: u[5], amount: u[6] } : {}), undone: 1 }, 'Undo', 'small') : ''
 
-  return page(env, 'orders', 'Orders', `${shown && !(shown.publishAt > p.now) ? walkupCard(shown, back, url.searchParams.get('walk') === '1', free) : ''}${await alertCard(env)}${statusCard(p, st, back, false)}${weekPicker(p, '/admin')}
+  return page(env, 'orders', 'Orders', `${pushCard(false)}${shown && !(shown.publishAt > p.now) ? walkupCard(shown, back, url.searchParams.get('walk') === '1', free) : ''}${await alertCard(env)}${statusCard(p, st, back, false)}${weekPicker(p, '/admin')}
 ${open.map((o) => { const r = p.published.find((x) => x.id === o.id); return r ? `<p class="note"><a href="/admin?drop=${o.id}">${o.n} order${o.n === 1 ? '' : 's'} from ${esc(D.liveOf(r)!.name)} week</a> not marked completed yet.</p>` : '' }).join('')}
 ${bake ? `<h2>What to bake</h2><div class="bakes">${bake}</div>` : ''}
 <h2>Orders <span class="count">${all.filter((r) => r.status !== 'canceled').length}</span></h2>${list || `<p class="card muted">${shown ? 'No orders for this week yet.' : 'Orders show up here after your first drop goes out. Start one under Weekly drop.'}</p>`}
@@ -315,6 +320,7 @@ async function morePage(env: Env, flash: string) {
 <button type="button" id="backup" class="go">Download backup</button> <span id="backup-msg" role="status" class="muted"></span></div>
 <div class="card"><h2>Orders as a spreadsheet</h2><p class="links">${cur ? `<a href="/admin/export.csv?drop=${cur.id}">This week</a>` : ''}<a href="/admin/export.csv">Every order</a></p></div>
 <div class="card"><h2>Put a backup back</h2><p>Only for emergencies. It adds back what's missing and never changes or deletes what's already here, so it's safe to run twice.</p><label class="field">Backup file<input type="file" id="restore" accept=".json,application/json"></label><p id="restore-msg" role="status" class="muted"></p></div>
+${pushCard(true)}
 <div class="card"><h2>Text alerts</h2><p>${c ? `<b>${c.left} credits left</b> as of ${esc(kcFormat(c.at))}. One short order text uses 1.${c.left < 15 ? ' <b class="red">Running low. Top up at textbelt.com.</b>' : ''}` : 'Your credit balance shows up here after the first real text.'}</p></div>
 <div class="card"><h2>Confused Cast votes</h2>${votes.length ? `<ol class="votes">${votes.map((v) => `<li>${esc(v.name)} <b>${v.votes}</b></li>`).join('')}</ol>` : '<p class="muted">No votes yet.</p>'}</div>
 <div class="card"><h2>Website health</h2>${errs.length ? `<p class="flash bad">${errs.length} hiccup${errs.length === 1 ? '' : 's'} in the last 7 days. Latest: ${esc(kcFormat(errs[0].at))}. If orders look normal you can ignore it. If it keeps happening, send a screenshot to whoever helps with the site.</p>` : '<p>No problems in the last 7 days.</p>'}</div>
@@ -335,6 +341,8 @@ async function exportCsv(env: Env, drop: number) {
 export async function handleAdmin(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), path = url.pathname, post = req.method === 'POST', api = path.startsWith('/admin/api/')
   if (post && !sameOrigin(req)) return html('Forbidden', 403) // changes must come from this site
+  // No customer data in it, and the phone has to be able to fetch it even after the sign-in runs out.
+  if (path === '/admin/sw.js') return new Response(SERVICE_WORKER, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'service-worker-allowed': '/admin' } })
   if (path === '/admin/login' && post) return login(req, env)
   if (!(await isAuthed(req, env))) return api ? json({ ok: false, error: 'signed_out' }, 401) : html(loginPage(), 401)
   if (path === '/admin/login') return new Response(null, { status: 303, headers: { location: '/admin' } })
@@ -355,6 +363,17 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
     if (post && path === '/admin/api/photo') return savePhoto(req, env)
     if (path === '/admin/api/backup') return backupRows(env, url)
     if (post && path === '/admin/api/restore') return restoreRows(req, env)
+    if (path === '/admin/api/push-key') return json({ ok: true, key: (await vapid(env)).publicKey })
+    if (post && path.startsWith('/admin/api/push-')) {
+      const b = (await req.json().catch(() => null)) as { endpoint?: string } | null
+      if (path === '/admin/api/push-on') {
+        if (!validSub(b)) return json({ ok: false, error: 'That phone sent something odd. Try again.' }, 400)
+        await addDevice(env, b)
+        return json({ ok: true })
+      }
+      if (path === '/admin/api/push-off') { await removeDevice(env, String(b?.endpoint ?? '')); return json({ ok: true }) }
+      if (path === '/admin/api/push-test') return json({ ok: true, ...(await pushAll(env, { title: 'Order alerts are on', body: 'This is what a new order will look like.', tag: 'push-test' })) })
+    }
     return json({ ok: false, error: 'Not found' }, 404)
   }
 

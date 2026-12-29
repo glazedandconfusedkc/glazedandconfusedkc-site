@@ -17,7 +17,7 @@ export const TABLE_NAMES = Object.keys(TABLES)
 export async function backupRows(env: Env, url: URL) {
   const name = url.searchParams.get('table') ?? '', t = Object.hasOwn(TABLES, name) ? TABLES[name] : null, after = Number(url.searchParams.get('after')) || 0
   if (!t) return json({ ok: true, tables: TABLE_NAMES })
-  const rows = (await env.DB.prepare(`SELECT ${t.key} AS _k, ${t.cols.join(', ')} FROM ${name} WHERE ${t.key} > ? ORDER BY ${t.key} LIMIT ?`).bind(after, t.page).all<Record<string, unknown> & { _k: number }>()).results ?? []
+  const rows = (await env.DB.prepare(`SELECT ${t.key} AS _k, ${t.cols.join(', ')} FROM ${name} WHERE ${t.key} > ?${name === 'settings' ? " AND key NOT LIKE 'push!_%' ESCAPE '!'" : ''} ORDER BY ${t.key} LIMIT ?`).bind(after, t.page).all<Record<string, unknown> & { _k: number }>()).results ?? []
   return json({ ok: true, next: rows.length === t.page ? rows[rows.length - 1]._k : null, rows: rows.map(({ _k, ...r }) => r) })
 }
 

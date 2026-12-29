@@ -5,6 +5,7 @@ import { json, ipHash, logEvent, sameOrigin } from './util'
 import { statesFor, activeHolds, type DayState } from './availability'
 import { currentDrop, getDrop, asCurrent, type Current } from './drops'
 import { notifyOrder } from './notify'
+import { pushOrder } from './push'
 
 type Body = {
   qtyFlavor?: unknown; qtyOg?: unknown; dayId?: unknown; stopId?: unknown
@@ -229,6 +230,7 @@ export async function createOrder(req: Request, env: Env, ctx: ExecutionContext)
 
   // The order is saved. Now send email + SMS in the background (each on its own); the retry timer covers failures.
   ctx.waitUntil(notifyOrder(env, ins.id).catch((e) => logEvent(env, 'notify_crash', String(e))))
+  ctx.waitUntil(pushOrder(env, ins.id))
 
   return json({ ok: true, orderNo: ins.orderNo, rolls, total: price.total, priceNote: mixedNote(price), status: 'pending', receipt: { flavorName: week.flavor.name, qtyFlavor: qf, qtyOg: qo, day: ds.day.label, stopId: stop.id, where: stop.where, when: stop.when } satisfies Receipt })
 }
