@@ -36,10 +36,12 @@ triggers = { crons = ["*/5 * * * *"] }
 # Email alerts: Email Routing is on and the Gmail is verified (Dec 28 2026). Test-site alerts say TEST.
 send_email = [{ name = "EMAIL", destination_address = "glazedandconfusedkc@gmail.com" }]
 
-# ---------- Production (only after Carlos approves launch) ----------
+# ---------- Real site. Deploys from branch "live" only. The domain is added only with Carlos's OK. ----------
 [env.production]
 name = "gc-site-production"
+workers_dev = true      # reachable at its workers.dev address until the real domain is added
+preview_urls = false
 vars = { ENVIRONMENT = "production", NOTIFY_MODE = "live", SMS_STYLE = "short", NOTIFY_EMAIL_TO = "glazedandconfusedkc@gmail.com", NOTIFY_EMAIL_FROM = "orders@glazedandconfusedkc.com", SITE_URL = "https://glazedandconfusedkc.com" }
-d1_databases = [{ binding = "DB", database_name = "gc-orders", database_id = "REPLACE_WITH_PROD_DB_ID", migrations_dir = "migrations" }]
+d1_databases = [{ binding = "DB", database_name = "gc-orders", database_id = "c7bdff63-ca2c-4506-8856-fdaf057b2dfb", migrations_dir = "migrations" }]
 triggers = { crons = ["*/5 * * * *"] }
 send_email = [{ name = "EMAIL", destination_address = "glazedandconfusedkc@gmail.com" }]
