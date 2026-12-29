@@ -32,7 +32,7 @@ const html = (body: string, status = 200, headers: Record<string, string> = {}) 
 async function sessionCookie(env: Env) {
   const exp = Date.now() + SESSION_HOURS * 3600 * 1000
   const sig = await hmac(env.SESSION_SECRET!, `admin.${exp}`)
-  return `${COOKIE}=${exp}.${sig}; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_HOURS * 3600}`
+  return `${COOKIE}=${exp}.${sig}; Path=/admin; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}`
 }
 async function isAuthed(req: Request, env: Env) {
   if (!env.ADMIN_PASSWORD || !env.SESSION_SECRET) return false
@@ -44,7 +44,7 @@ async function isAuthed(req: Request, env: Env) {
 }
 
 const shell = (title: string, inner: string, script = 'admin.js') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title><link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/admin-assets/admin.css"></head><body>${inner}<script src="/admin-assets/${script}" type="module"></script></body></html>`
+<meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title><link rel="icon" href="/favicon.png"><link rel="manifest" href="/admin-assets/app.webmanifest"><link rel="apple-touch-icon" href="/admin-assets/icon-192.png"><meta name="theme-color" content="#2a1209"><link rel="stylesheet" href="/admin-assets/admin.css"></head><body>${inner}<script src="/admin-assets/${script}" type="module"></script></body></html>`
 
 type Tab = 'orders' | 'inventory' | 'drops' | 'more'
 const page = (env: Env, tab: Tab, title: string, inner: string, flash = '', script?: string, undo = '') => {
@@ -193,7 +193,8 @@ function orderCard(r: Row, back: string, live: boolean, opened: boolean) {
   const handoff = tap(r.id, back, { status: 'completed', paid: 1 }, 'Paid + picked up', text ? 'alt' : 'go')
   // Only the next step shows on the card. Everything else waits behind More. People pay ahead or at the handoff, so an unpaid order offers both.
   const next = r.status === 'pending' ? go('confirmed', 'Confirm + text', 'go', ` ${voice(msg, 'confirmed')}`)
-    : text ? tap(r.id, back, { told: r.status }, 'I sent the text', 'go')
+    // The text box can get lost (phone switched apps, page reloaded), so the way back into Google Voice stays on the card.
+    : text ? `<button type="button" class="go" data-open-voice ${r.status === 'canceled' ? voice(bye, 'canceled') : voice(msg, 'confirmed')}>Open Google Voice</button>` + tap(r.id, back, { told: r.status }, 'I sent the text', 'alt')
     : back$ ? pay(`I refunded $${back$}`, 'go', 0)
     : r.status === 'canceled' ? ''
     : r.status === 'confirmed' && !r.paid ? handoff + pay(settle, 'alt')
@@ -203,7 +204,7 @@ function orderCard(r: Row, back: string, live: boolean, opened: boolean) {
   // $1 a roll: one at a time, or every roll in one tap.
   const icing = open ? `<div class="o-icing"><b>Extra icing, $${EXTRA_ICING} a roll: ${r.extra_icing} of ${r.rolls}</b>${r.extra_icing ? tap(r.id, back, { extra: r.extra_icing - 1 }, '&minus; 1', 'alt') : ''}${r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.extra_icing + 1 }, '+ 1', 'alt') : ''}${r.rolls > 1 && r.extra_icing < r.rolls ? tap(r.id, back, { extra: r.rolls }, `All ${r.rolls}`, 'alt') : ''}</div>` : ''
   const other = [
-    !r.phone ? '' : r.status === 'pending' ? `<button type="button" class="alt" data-copy="${esc(r.phone)}">Copy number</button>` : `<button type="button" class="alt" data-open-voice ${r.status === 'canceled' ? voice(bye, 'canceled') : voice(msg, 'confirmed')}>${text ? 'Open Google Voice' : 'Text again'}</button>`,
+    !r.phone || text ? '' : r.status === 'pending' ? `<button type="button" class="alt" data-copy="${esc(r.phone)}">Copy number</button>` : `<button type="button" class="alt" data-open-voice ${r.status === 'canceled' ? voice(bye, 'canceled') : voice(msg, 'confirmed')}>Text again</button>`,
     r.status === 'confirmed' && !r.paid && text ? handoff : '',
     r.status === 'pending' && !r.paid || r.status === 'confirmed' && !r.paid && text ? pay('Mark paid', 'alt') : '',
     r.status === 'confirmed' && !r.paid ? go('completed', 'Picked up, not paid', 'alt') : '',
@@ -337,7 +338,7 @@ export async function handleAdmin(req: Request, env: Env): Promise<Response> {
   if (path === '/admin/login' && post) return login(req, env)
   if (!(await isAuthed(req, env))) return api ? json({ ok: false, error: 'signed_out' }, 401) : html(loginPage(), 401)
   if (path === '/admin/login') return new Response(null, { status: 303, headers: { location: '/admin' } })
-  if (path === '/admin/logout') return new Response(null, { status: 303, headers: { location: '/admin', 'set-cookie': `${COOKIE}=; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=0` } })
+  if (path === '/admin/logout') return new Response(null, { status: 303, headers: { location: '/admin', 'set-cookie': `${COOKIE}=; Path=/admin; HttpOnly; Secure; SameSite=Lax; Max-Age=0` } })
   const flash = url.searchParams.get('flash') ?? ''
 
   if (api) {

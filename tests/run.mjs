@@ -123,7 +123,7 @@ async function main() {
   const wrong = await admin('/admin/login', { password: 'nope' })
   check('Wrong password refused', wrong.status === 401)
   const good = await signIn()
-  check('Right password signs in with a secure cookie', good.status === 303 && /HttpOnly/.test(good.headers.get('set-cookie')) && /SameSite=Strict/.test(good.headers.get('set-cookie')))
+  check('Right password signs in with a secure cookie', good.status === 303 && /HttpOnly/.test(good.headers.get('set-cookie')) && /SameSite=Lax/.test(good.headers.get('set-cookie')))
   const forged = await fetch(`${BASE}/admin`, { headers: { cookie: `gc_admin=${Date.now() + 9e6}.deadbeef` } })
   check('Forged cookie refused', forged.status === 401)
   const dash = await admin('/admin')
@@ -309,7 +309,7 @@ async function main() {
   const undoOf = (u) => { const [id, status, paid, extra, told, amount] = u.split('.'); return { id, status, paid, extra, ...(told ? { told, amount } : {}), undone: '1' } }
   await tap({ id: rid, status: 'confirmed' })
   let rc = await cardOf(rid)
-  check('Confirmed but not texted: tagged, and Text sent is the next button', rc.includes('Not texted') && /o-acts"><form[^>]*>.*?I sent the text<\/button>/s.test(rc), rc.slice(0, 600))
+  check('Confirmed but not texted: tagged, with Open Google Voice and I sent the text on the card', rc.includes('Not texted') && /o-acts"><button[^>]*data-open-voice[^>]*>Open Google Voice<\/button><form[^>]*>.*?I sent the text<\/button>/s.test(rc), rc.slice(0, 600))
   const ts = await tap({ id: rid, told: 'confirmed' }); rc = await cardOf(rid)
   check('Text sent clears the tag, then paying is next', rv().told === 'confirmed' && !rc.includes('Not texted') && /o-acts"><form[^>]*>.*?Paid \+ picked up<\/button>/s.test(rc) && rc.includes('Owes $10'))
   await tap(undoOf(ts.undo))
