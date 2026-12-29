@@ -180,9 +180,10 @@ function Scene() {
   const ftRot = t([-3, 0])
   // The sticker spins to the left as you scroll and comes to rest beside the shrunken headline.
   const restW = Math.max(76, Math.min(124, tf * 1.05))
-  const slapLeft = t([W * 0.87 - slapW / 2, g.tl + g.tw * 0.46 + 14], [0.04, 0.62])
-  const slapTop = t([vh * 0.27 - slapW - 18, Math.max(8, 16 + tf * 0.415 - restW * 0.375)], [0.04, 0.62])
-  const slapSize = t([slapW, restW], [0.04, 0.62])
+  const startW = slapW * 1.35   // starts big on the right, shrinks as it spins over
+  const slapLeft = t([Math.min(W * 0.87 - startW / 2, W - startW - 12), g.tl + g.tw * 0.46 + 14], [0.04, 0.62])
+  const slapTop = t([Math.max(6, vh * 0.27 - startW * 0.75 - 14), Math.max(8, 16 + tf * 0.415 - restW * 0.375)], [0.04, 0.62])
+  const slapSize = t([startW, restW], [0.04, 0.62])
   const stickerRot = t([-12, reduce ? -8 : -368], [0.04, 0.62])
   const ogCap = t([0, 1], [0.55, 0.78])
   const infoIn = t([0, 1], [0.58, 0.82])
@@ -481,8 +482,8 @@ function Cast() {
 }
 
 // Click the background and paint splashes there. Used by the bio and the follow section.
-const PAINT = ['#7a3fc6', '#f6c21c', '#e4561c', '#2a1209']
-const PAINT_ON_YELLOW = ['#7a3fc6', '#1fb2ad', '#e4561c', '#2a1209']   // yellow would vanish on the bio
+const PAINT = ['#7a3fc6', '#f6c21c', '#e4561c', '#ff5fa2']   // bright only, no browns
+const PAINT_ON_YELLOW = ['#7a3fc6', '#1fb2ad', '#e4561c', '#ff5fa2']   // yellow would vanish on the bio
 function usePaint(ref: RefObject<HTMLElement | null>, cv: RefObject<HTMLCanvasElement | null>, colors: string[]) {
   const reduce = useReducedMotion()
   useEffect(() => {
