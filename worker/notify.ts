@@ -118,6 +118,11 @@ const STALE_MS = 5 * 60 * 1000
  * this code (the order request and the retry timer) can never both send the same notification.
  */
 async function deliver(env: Env, id: number, ch: 'email' | 'sms') {
+  // Texts not set up (no key or phone): that's a choice, not a failure, so nothing to warn about or retry.
+  if (ch === 'sms' && env.NOTIFY_MODE === 'live' && (!env.TEXTBELT_KEY || !env.NOTIFY_SMS_TO)) {
+    await env.DB.prepare("UPDATE orders SET sms_status = 'none', sms_error = NULL WHERE id = ?").bind(id).run()
+    return 'skipped'
+  }
   const now = Date.now()
   const claim = await env.DB.prepare(
     `UPDATE orders SET ${ch}_status = 'sending', ${ch}_attempts = ${ch}_attempts + 1, ${ch}_claimed_at = ?
