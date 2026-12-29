@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react'
 import './v5.css'
 import { photos } from './photos'
-import { EXTRA_ICING, bestPrice as sharedBest, mixedDeal, normalizePhone, onePrice } from '../../shared/pricing'
+import { bestPrice as sharedBest, mixedDeal, normalizePhone, onePrice } from '../../shared/pricing'
 import { byLabel, maxPerItem } from '../../shared/week'
 import { week, prices, contact, mixed, founder, isProdSite, isPreview, cast, photo, ogPhoto, dropId } from './week'
 import { useAvailability, sendOrder, sendVote, newKey, type Receipt } from './api'
@@ -773,8 +773,8 @@ function Order() {
                 {tried && errs.phone && <span className="o-err" id="err-phone">{errs.phone}</span>}
               </label>
               <label className="o-wide"><span>Special instructions <i>(optional)</i></span>
-                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={200} placeholder="Icing on the side, a gift, running late" aria-describedby="note-help" />
-                <small id="note-help">Icing on the side is free. Extra icing is ${EXTRA_ICING} per roll, added to your total when Carlos confirms. Want it on a lot of rolls? He'll text you a better option. Allergies? Text him at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> before you order.</small>
+                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={200} placeholder="A gift, running late, anything to know" aria-describedby="note-help" />
+                <small id="note-help">Allergies? Text him at <a className="nowrap" href={`sms:${contact.tel}`}>{contact.phone}</a> before you order.</small>
               </label>
               <label className="o-hp" aria-hidden="true">Company<input tabIndex={-1} autoComplete="off" value={company} onChange={(e) => setCompany(e.target.value)} /></label>
             </div>

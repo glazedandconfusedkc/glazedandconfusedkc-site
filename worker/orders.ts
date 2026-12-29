@@ -17,7 +17,9 @@ const fail = (error: string, status = 400, extra: Record<string, unknown> = {}) 
 /** What the customer sees after sending, read back from what was really saved. */
 export type Receipt = { flavorName: string; qtyFlavor: number; qtyOg: number; day: string; stopId: string; where: string; when: string }
 export type Existing = { orderNo: string; rolls: number; total: number; receipt: Receipt }
-const pad = (id: number) => String(id).padStart(4, '0')
+/** Order numbers start at 0010, so nobody sees they're first or second in line. */
+const FIRST_NO = 10
+const pad = (id: number) => String(id + FIRST_NO - 1).padStart(4, '0')
 
 async function findExisting(env: Env, where: string, ...args: unknown[]): Promise<Existing | null> {
   const r = await env.DB.prepare(`SELECT id, rolls, total, flavor_name, qty_flavor, qty_og, bake_day_label, stop_id, stop_where, stop_when FROM orders WHERE ${where} LIMIT 1`).bind(...args)
@@ -74,7 +76,7 @@ export async function insertOrder(env: Env, o: NewOrder): Promise<{ ok: true; id
     ),
     // A new sale has no order number yet, so a double tap can't use up the set-aside rolls twice.
     ...(o.fromHolds ?? []).map(([id, f, g]) => env.DB.prepare('UPDATE holds SET qty_flavor = MAX(0, qty_flavor - ?), qty_og = MAX(0, qty_og - ?) WHERE id = ? AND released_at IS NULL AND EXISTS (SELECT 1 FROM orders WHERE idem_key = ? AND order_no IS NULL)').bind(f, g, id, o.idemKey)),
-    env.DB.prepare("UPDATE orders SET order_no = printf('%04d', id) WHERE idem_key = ? AND order_no IS NULL").bind(o.idemKey),
+    env.DB.prepare(`UPDATE orders SET order_no = printf('%04d', id + ${FIRST_NO - 1}) WHERE idem_key = ? AND order_no IS NULL`).bind(o.idemKey),
   ])
   const id = res[0].results?.[0]?.id
   if (id) return { ok: true, id, orderNo: pad(id), price }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 // Orders, inventory, notifications and security, against the real Worker running locally. No real emails or texts.
 // Usage: npm run build && node tests/run.mjs
 import { BASE, DAY, STOP, check, sleep, sql, start, order, avail, admin, setDay, signIn, signOut, waitNotify, resetDb, say, finish, crash, key, freshIp, cookie } from './harness.mjs'
@@ -278,6 +279,9 @@ async function main() {
   const both = await tap({ id: nr.id, status: 'completed', paid: '1' })
   check('Paid + picked up is one tap, and one Undo takes both back', st().status === 'completed' && st().paid === 1 && /paid and picked up/.test(both.msg) && both.undo === `${nr.id}.confirmed.0.0`, JSON.stringify(both))
   await tap({ id: nr.id, status: 'confirmed', paid: '1', undone: '1' })
+
+  check('Order numbers start at 0010', sql('SELECT order_no FROM orders WHERE order_no IS NOT NULL AND id = (SELECT MIN(id) FROM orders WHERE order_no IS NOT NULL AND id > 0)')[0].order_no >= '0010')
+  check('The order page says nothing about icing', !/icing on the side|extra icing/i.test(readFileSync(new URL('../site/src/App.tsx', import.meta.url), 'utf8')))
 
   // ---------- Extra icing ($1) and cancel ----------
   const owed = () => sql(`SELECT total, extra_icing FROM orders WHERE id = ${nr.id}`)[0], o0 = owed().total
