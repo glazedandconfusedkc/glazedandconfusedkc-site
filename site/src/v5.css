@@ -232,6 +232,8 @@ h2 { font-weight: 800; letter-spacing: -.04em; line-height: .95; }
 .o-stops label.on span { color: var(--cream); }
 .o-stops label.on::after { content: ''; position: absolute; right: 16px; top: 13px; width: 7px; height: 13px; border: solid var(--cream); border-width: 0 3px 3px 0; transform: rotate(45deg); }
 .o-stops input { position: absolute; opacity: 0; pointer-events: none; }
+.o-stops.o-missing label:not(.o-off) { border-color: #a8200d; border-width: 2px; }
+.o-stops span.o-err { color: #a8200d; grid-column: 1 / -1; }
 .o-stops label:has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 .o-stops span { font-size: 14px; color: var(--soft); }
 .o-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }

@@ -649,6 +649,11 @@ function Order() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     setTried(true); setServerErr(null)
+    // Something missed: go to it. On a phone it's usually well above the Send button, so otherwise the tap looks like it did nothing.
+    if (!ok) {
+      const form = e.currentTarget as HTMLFormElement
+      requestAnimationFrame(() => (errs.rolls ? form : form.querySelector('.o-missing, [aria-invalid="true"]'))?.scrollIntoView({ block: errs.rolls ? 'start' : 'center' }))
+    }
     if (!ok || over || busy || !day || !stop) return
     setBusy(true)
     const summary = [`${flavor ? `${flavor} x ${week.name}` : ''}${flavor && og ? ', ' : ''}${og ? `${og} x The OG` : ''}`, `${count} rolls, $${total}${deal ? ` (${deal})` : ''}`, `Pickup: ${day.label}, ${stop.where} ${stop.when}`, ...(note.trim() ? [`Special instructions: ${note.trim()}`] : [])].join('\n')
@@ -727,7 +732,7 @@ function Order() {
             {!isProdSite && !isPreview && <p className="o-proto">Test site: these bake days are made up and orders are practice only. Please don't enter a real customer's name or number.</p>}
             <Step dayLabel={day?.label} label={week.name} sub={`$${prices.flavor.one}, 6 for $${prices.flavor.six}, 12 for $${prices.flavor.twelve}`} img={photo(week.photo)} value={flavor} set={setFlavor} off={flavorOff} left={da?.flavorLeft ?? null} />
             <Step dayLabel={day?.label} label="The OG" sub={`$${prices.og.one}, 6 for $${prices.og.six}, 12 for $${prices.og.twelve}`} img={ogPhoto} value={og} set={setOg} off={ogOff} left={da?.ogLeft ?? null} />
-            <fieldset className="o-stops">
+            <fieldset className={`o-stops${tried && errs.day ? ' o-missing' : ''}`}>
               <legend>Which bake day?</legend>
               {week.days.map((d) => {
                 const a = dayAvail(d.id)
@@ -752,7 +757,7 @@ function Order() {
             {oneStop ? (
               <p className="o-note">{stop?.id === 'text' ? `Carlos texts you the pickup spot and time for ${day?.label.split(',')[0]}.` : <><b>Pickup {day?.label}:</b> {stop?.where}, {stop?.when?.replace(/\.$/, '')}. Exact spot comes by text.</>}</p>
             ) : (
-              <fieldset className="o-stops">
+              <fieldset className={`o-stops${tried && errs.stop ? ' o-missing' : ''}`}>
                 <legend>Pickup spot, {day?.label}</legend>
                 {day?.stops.map((s) => (
                   <label key={s.id} className={stopId === s.id ? 'on' : ''}>
@@ -783,8 +788,7 @@ function Order() {
               <b>${total}</b>
               {deal && <small>{deal}</small>}
             </div>
-            {tried && errs.rolls && <p className="o-err">{errs.rolls}</p>}
-            {tried && errs.day && <p className="o-err">{errs.day}</p>}
+            {tried && !ok && <p className="o-err" role="alert">Not sent yet. {Object.values(errs).find(Boolean)}</p>}
             {serverErr && <p className="o-err" role="alert">{serverErr.msg}{serverErr.refresh && <> <a href="/">Refresh</a></>}{serverErr.text && <> <a href={`sms:${contact.tel}?&body=${encodeURIComponent(`Hi Carlos, order for ${name.trim()}:\n${serverErr.text}`)}`}>Text {contact.phone}</a></>}</p>}
             {failed && !avail && !serverErr && <p className="o-note">Live availability didn't load. You can try sending, or just text us.</p>}
             <button type="submit" className="btn btn-orange o-send" disabled={busy || over > 0}>
