@@ -19,6 +19,8 @@ if (location.search.includes('flash=')) { const u = new URL(location.href); for 
 // It always starts a blank message: typing a number Voice already knows opens that person's old chat by itself.
 const VOICE = 'https://voice.google.com/u/0/messages?itemId=draft'
 const pretty = (p) => `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}`
+// On Android, ask for the Voice app by name. If the phone won't hand the link to the app, it lands on the website as before.
+const VOICE_APP = `intent://${VOICE.slice(8)}#Intent;scheme=https;package=com.google.android.apps.googlevoice;S.browser_fallback_url=${encodeURIComponent(VOICE)};end`
 const make = (doc, tag, props = {}, ...kids) => { const x = Object.assign(doc.createElement(tag), props); x.append(...kids); return x }
 const android = /Android/i.test(navigator.userAgent)
 let box = null
@@ -40,7 +42,7 @@ const openBox = async (d, title) => {
       return ok
     }
     // A real link, not a script: phones only open another app straight from a tap.
-    const one = make(doc, 'a', { className: 'btn go', href: VOICE, target: '_blank', rel: 'noopener' }, '1. Copy number + open Google Voice'), two = make(doc, 'button', { type: 'button' }, android ? 'Copy message again' : '2. Copy message')
+    const one = make(doc, 'a', { className: 'btn go', href: android ? VOICE_APP : VOICE, target: '_blank', rel: 'noopener' }, '1. Copy number + open Google Voice'), two = make(doc, 'button', { type: 'button' }, android ? 'Copy message again' : '2. Copy message')
     one.onclick = (e) => {
       if (one.classList.contains('off')) { e.preventDefault(); return }
       if (copy(d.voice)) status.textContent = android ? 'Number copied after the message. Paste the number first, then get the message from the clipboard button on your keyboard.' : 'Number copied. Paste it next to "To" and press Enter. Then tap 2.'
