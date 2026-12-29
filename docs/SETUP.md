@@ -55,6 +55,9 @@ Without `ADMIN_PASSWORD` and `SESSION_SECRET`, /admin stays locked. The order fo
 2. Launch: connect the production Worker `gc-site-production` (same repo, branch you approve, deploy command `npx wrangler deploy --env production`), add the custom domain `glazedandconfusedkc.com` in the Worker's Settings > Domains & Routes.
 3. Keep the old site files in `legacy/` until you're happy, then archive.
 
+## Real site (set up Dec 29, 2026)
+Worker `gc-site-production` builds from branch `live` only, with database `gc-orders`. To update the real site, test on `v5-ordering` first, then run `git push origin v5-ordering:live`. Ordering starts off.
+
 ## If something breaks on launch day
 - Turn ordering off in /admin (one button). The site still shows the flavor and tells people to text you.
 - If the order server is down, the form retries, then emails you a BACKUP request. It is not an order and holds no rolls. Open /admin > "Add an order by hand", type it in with its code. It checks your limits and catches repeats.
