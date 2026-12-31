@@ -165,7 +165,7 @@ export const contact = {
 }
 
 // Founder section. When the portrait is ready, add img/carlos.webp and set portrait: '/img/carlos.webp'.
-export const founder = { portrait: '', portraitAlt: 'Carlos Perez, chef and founder of Glazed & Confused KC' }
+export const founder = { portrait: '/img/carlos.webp', portraitAlt: 'Carlos Perez, chef and founder of Glazed & Confused KC' }
 
 // Web3Forms public access key (designed to be public; used ONLY as a browser fallback if our
 // order server can't be reached, so a request is never silently lost).
