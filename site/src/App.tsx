@@ -746,8 +746,11 @@ function Order() {
           </div>
         ) : closed ? (
           <div className="o-closed">
-            <h3>{week.live && avail && usable.length === 0 && avail.orderingOpen ? `Sold out for this week. Thank you!` : 'Ordering opens with the next drop.'}</h3>
-            <p>Big order or a birthday? Text Carlos anytime.</p>
+            <h3>{!week.live || !avail?.orderingOpen || usable.length ? 'Ordering opens with the next drop.'
+              : week.days.some((d) => dayAvail(d.id)?.reason === 'cutoff') ? 'Pre-orders are closed.'
+              : week.days.some((d) => dayAvail(d.id)?.reason === 'sold_out') ? 'Sold out for this week. Thank you!'
+              : 'Ordering opens with the next drop.'}</h3>
+            <p>{week.live && avail?.orderingOpen && week.days.some((d) => dayAvail(d.id)?.reason === 'cutoff') ? 'Walk up while they last. Text Carlos for the exact spot.' : 'Big order or a birthday? Text Carlos anytime.'}</p>
             <a className="btn btn-ink" href={`sms:${contact.tel}`}>Text {contact.phone}</a>
           </div>
         ) : (
